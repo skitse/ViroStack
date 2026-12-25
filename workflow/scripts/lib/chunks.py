@@ -50,7 +50,7 @@ def split_records(records: list, pieces: int) -> list[list]:
     out: list[list] = [[] for _ in range(pieces)]
     lengths = [max(sequence_length(record), 1) for record in records]
     total, done, index = sum(lengths), 0, 0
-    for position, (record, length) in enumerate(zip(records, lengths, strict=True)):
+    for position, (record, length) in enumerate(zip(records, lengths)):  # noqa: B905
         left = len(records) - position  # records not yet placed, this one included
         while (
             index < pieces - 1
@@ -66,7 +66,7 @@ def split_records(records: list, pieces: int) -> list[list]:
 def split_fasta(source: Path, outputs: list[Path]) -> list[int]:
     """Write ``source`` as len(outputs) contiguous pieces; returns the record count of each piece."""
     pieces = split_records(read_fasta(Path(source).read_text()), len(outputs))
-    for path, piece in zip(outputs, pieces, strict=True):
+    for path, piece in zip(outputs, pieces):  # noqa: B905
         Path(path).write_text("".join(header + body for header, body in piece))
     return [len(piece) for piece in pieces]
 
@@ -102,7 +102,7 @@ def equal_when_split(
     piece_in = [workdir / f"piece{i}.fa" for i in range(pieces)]
     piece_out = [workdir / f"piece{i}.tsv" for i in range(pieces)]
     split_fasta(whole_in, piece_in)
-    for source, target in zip(piece_in, piece_out, strict=True):
+    for source, target in zip(piece_in, piece_out):  # noqa: B905
         run(source, target)
     merged = workdir / "merged.tsv"
     merge_tables(piece_out, merged, header_lines)

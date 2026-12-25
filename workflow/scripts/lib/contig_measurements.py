@@ -1,5 +1,7 @@
 """Measurements shared by produced contigs and explicitly supplied contigs."""
 
+from __future__ import annotations
+
 from pathlib import Path
 
 from lib.fasta import n50, sequence_lengths

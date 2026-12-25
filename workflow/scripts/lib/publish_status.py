@@ -1,5 +1,7 @@
 """Publish a canonical status companion from a recorded product state."""
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json

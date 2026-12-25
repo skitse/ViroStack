@@ -1,5 +1,7 @@
 """Project one already selected abundance set to the legacy long table."""
 
+from __future__ import annotations
+
 import csv
 import hashlib
 import io

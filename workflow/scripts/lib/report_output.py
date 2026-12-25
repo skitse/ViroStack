@@ -1,5 +1,7 @@
 """Publish saved report files after their writer has finished."""
 
+from __future__ import annotations
+
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
