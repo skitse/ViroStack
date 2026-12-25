@@ -875,8 +875,8 @@ def describe_difference(old: dict, new: dict) -> list[str]:
     lines = job_set_difference(old_jobs, new_jobs)
     for key in sorted(old_jobs.keys() & new_jobs.keys()):
         before, after = old_jobs[key], new_jobs[key]
-        changed = [f for f in sorted(set(before) | set(after)) if before.get(f) != after.get(f)]
-        if changed:
+        if before != after:
+            changed = [f for f in sorted(set(before) | set(after)) if before.get(f) != after.get(f)]
             lines.append(f"job changed ({', '.join(changed)}): {key}")
     lines += file_difference(old["code"], new["code"], "code")
     lines += file_difference(old["environments"], new["environments"], "environment")

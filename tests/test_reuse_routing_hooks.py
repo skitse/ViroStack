@@ -6,6 +6,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "workflow/scripts"))
+from control.modules import all_rule_files  # noqa: E402
 from control.reuse_routing import routing_differences  # noqa: E402
 
 CALL = "x = CTX.report_path()"
@@ -66,6 +67,23 @@ def test_type_annotations_are_not_a_change_but_defaults_are(tmp_path):
     config(other, method.format('self, kind: str = "b") -> str'))
     assert routing_differences(plain, typed, CALL) == []
     assert routing_differences(plain, other, CALL) == ["Context.report_path"]
+
+
+def test_a_name_only_an_annotation_uses_is_not_followed(tmp_path):
+    plain, typed = tmp_path / "plain", tmp_path / "typed"
+    method = "class Context:\n    def report_path({}:\n        return kind\n"
+    config(plain, method.format("self, kind)"))
+    config(typed, "Kind = str\n\n" + method.format("self, kind: Kind) -> Kind"))
+    assert routing_differences(plain, typed, CALL) == []
+
+
+def test_a_rule_file_with_only_comments_adds_nothing(tmp_path):
+    old, new = repositories(tmp_path)
+    notes = new / "workflow/rules/notes.smk"
+    notes.parent.mkdir(parents=True)
+    notes.write_text("# the rules live in modules/\n")
+    assert notes in all_rule_files(new)
+    assert routing_differences(old, new, CALL) == []
 
 
 def test_extracted_hook_follows_its_imported_control_function(tmp_path):

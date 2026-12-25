@@ -17,6 +17,7 @@ from __future__ import annotations
 import ast
 import copy
 import functools
+import itertools
 import re
 import symtable
 from collections import defaultdict
@@ -54,9 +55,9 @@ class Code:
     problem: str | None = None
 
 
-def normalized(node: ast.AST | str) -> str:
-    """A syntax tree without docstrings and type annotations of its parameters and result, as text
-    (a rule-file function that does not parse: its text)."""
+def compared_part(node: ast.AST | str) -> ast.AST | str:
+    """A syntax tree without docstrings and type annotations of its parameters and result (a rule-file
+    function that does not parse: its text). What only an annotation names is not followed either."""
     if isinstance(node, str):
         return node
     node = copy.deepcopy(node)
@@ -74,7 +75,7 @@ def normalized(node: ast.AST | str) -> str:
             and isinstance(body[0].value.value, str)
         ):
             item.body = body[1:] or [ast.Pass()]
-    return ast.dump(node)
+    return node
 
 
 def top_level(tree: ast.Module) -> dict[str, ast.AST]:
@@ -111,7 +112,7 @@ def rule_functions(root: Path) -> dict[str, list[ast.AST | str]]:
     for path in all_rule_files(root):
         lines = path.read_text().splitlines()
         starts = [index for index, line in enumerate(lines) if line and TOP_LEVEL.match(line)]
-        for begin, end in zip(starts, starts[1:] + [len(lines)], strict=True):
+        for begin, end in itertools.pairwise([*starts, len(lines)]):
             match = DEFINITION.match(lines[begin])
             if not match:
                 continue
@@ -307,7 +308,9 @@ def reached(code: Code, methods: set[str], functions: set[str]) -> dict[str, Var
             if file is not None:
                 variants[binding][1].add(file)
             continue
-        body = "\n".join(normalized(node) for node in nodes) if nodes else UNREADABLE
+        nodes = [compared_part(node) for node in nodes]
+        texts = [node if isinstance(node, str) else ast.dump(node) for node in nodes]
+        body = "\n".join(texts) if nodes else UNREADABLE
         if kind == "method" and name == "input_product" and code.input_routes is not None:
             body += f"\nDeclared input routes: {code.input_routes!r}"
             pending.extend(("method", helper, None) for _, _, helper in code.input_routes)
