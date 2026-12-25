@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 INTEGER = re.compile(r"[+-]?[0-9]+\Z")
 # A decimal TSV number: ASCII digits only, no underscores, spaces or words such as nan and inf.
 NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z")
-FIELD_TYPES = {"string", "integer", "number", "boolean", "object", "string_list"}
+FIELD_TYPES = ("string", "integer", "number", "boolean", "object", "string_list")
 SCHEMA_NAME = re.compile(r"[a-z][a-z0-9_]*@[1-9][0-9]*\Z")
 
 

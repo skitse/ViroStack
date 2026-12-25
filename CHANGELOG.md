@@ -7,6 +7,7 @@ No method change and no change to any result.
 - **Fixed: `scripts/generate_error_docs.py --check` and `scripts/generate_status_schema.py --check` checked
   nothing.** They ignored `--check`, rewrote the page and returned 0, so the two steps of `scripts/check.py`
   passed with a stale page. They now compare and return 1 (`tests/test_generated_page.py`).
+  These two and `scripts/module_map.py` also refuse an argument they do not know instead of rewriting the page.
 - **`extend --from-run` ignores type annotations when it compares the routing code of two releases**, as it
   already ignores comments, docstrings and layout. A default value still counts as a change.
 - Refactoring: the control code is split into shorter functions, one per command or check, with typed
@@ -21,7 +22,10 @@ No method change and no change to any result.
   checks and downloads of `manage.py` to files of their own beside it. No import cycle is left between the
   framework files. The planned jobs and commands of every fingerprint scenario are the same; only the hashes
   of the changed files differ. A finished run keeps its frozen release and is not affected; a run identity
-  computed with this code differs from an earlier one, as after any code change.
+  computed with this code differs from an earlier one, as after any code change. **`extend --from-run`
+  compares shared files by hash, so a run started from the previous development code reuses fewer
+  results:** 28 of the 35 built-in modules name a changed file and are computed again. For runs of the
+  code on `main` the number was 34 before this change and stays 34.
 - `manage.py tool-setup` refuses, as `build` already did, when the resource's parent directory became a
   symlink while the tool was running.
 - `tests/test_lib_old_python.py`: `workflow/scripts/lib` must stay usable in the Python 3.8 and 3.9

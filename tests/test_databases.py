@@ -1210,3 +1210,12 @@ def test_dram_still_refuses_other_null_channels_and_no_ko_source(tmp_path, chann
     source = _dram_database(tmp_path / "dram", channels)
     with pytest.raises(manager.ResourceError, match=message):
         manager.validate_resource(source, dram_spec(), "dramv", hash_files=False)
+
+
+def test_prepare_reports_a_root_that_is_a_symlink_loop(tmp_path, capsys):
+    root = tmp_path / "loop"
+    root.symlink_to("loop")
+    with pytest.raises(SystemExit) as stopped:
+        manager.main(["fetch", "--resource", "checkv", "--root", str(root)])
+    assert stopped.value.code == 2
+    assert "contains a symlink" in capsys.readouterr().err

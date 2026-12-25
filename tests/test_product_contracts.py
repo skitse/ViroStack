@@ -66,6 +66,11 @@ def catalog_fixture(tmp_path):
     return contract(bundle, "votu_catalog@1", references={"sequence_identity@1": sequence_rows})
 
 
+def test_unsupported_field_type_is_reported_with_its_place():
+    with pytest.raises(ValueError, match=r"table.tsv: row 2: unsupported field type \['string'\]"):
+        cell("x", {"name": "field", "type": ["string"]}, Path("table.tsv"), "row 2", text=True)
+
+
 def test_discover_all_product_kinds_and_use_public_states():
     names = {
         "sequence_identity",

@@ -10,7 +10,7 @@ the module name (lowercase, `_`).
 
 ## Where a module lives
 
-Every module is a directory `modules/NAME/` (rules of `workflow/scripts/control/modules.py`):
+Every module is a directory `modules/NAME/` (found by `workflow/scripts/control/modules.py`, checked by `module_checks.py` beside it):
 
 | File | Holds | Required |
 |---|---|---|

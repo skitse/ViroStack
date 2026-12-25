@@ -176,6 +176,7 @@ def test_configure_quotes_adapter_path_and_refuses_overwrite(tmp_path):
         "workflow/scripts/control/run_layout.py",
         "workflow/scripts/control/modules.py",
         "workflow/scripts/lib/atomic_json.py",
+        "workflow/scripts/lib/content_hash.py",
         "workflow/scripts/control/errors.py",
         "workflow/scripts/control/release.py",
         "workflow/Snakefile",

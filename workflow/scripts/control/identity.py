@@ -12,13 +12,15 @@ from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timezone
 from email.parser import BytesParser
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from control.errors import IdentityError
 from control.run_layout import output_owners
 from lib.atomic_json import atomic_json
 from lib.content_hash import file_sha256 as file_hash
 
-AcceptChange = Callable[[Path, dict, dict], dict | None]
+if TYPE_CHECKING:
+    AcceptChange = Callable[[Path, dict, dict], dict | None]
 
 
 def digest(value: object) -> str:

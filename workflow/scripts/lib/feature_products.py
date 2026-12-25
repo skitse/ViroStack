@@ -233,7 +233,7 @@ class FeatureSource(NamedTuple):
     spec: dict
     fields: dict[str, dict]  # declared and retained columns
     state: str
-    data: bytes
+    text: str
 
     @property
     def columns(self) -> dict[str, str]:
@@ -298,14 +298,14 @@ def _read_source(name: str, spec: dict, catalog_digest: str, ids: Collection[str
     state = public_state(word)
     if state not in {COMPLETED, *UNAVAILABLE} or (state == EMPTY_CANDIDATES) != (not ids):
         raise ValueError(f"{name}: feature state {state} disagrees with the catalog")
-    return FeatureSource(name, spec, retained_feature_fields(spec["fields"], receipt), state, data)
+    text = data.decode("utf-8-sig")
+    return FeatureSource(name, spec, retained_feature_fields(spec["fields"], receipt), state, text)
 
 
 def _feature_rows(source: FeatureSource, ids: Collection[str]) -> dict[str, dict[str, str]]:
     """The table's checked cells by vOTU and joined column name."""
     path, fields, names = source.spec["table"], source.fields, source.columns
-    text = io.StringIO(source.data.decode("utf-8-sig"), newline="")
-    reader = csv.DictReader(text, delimiter="\t", strict=True)
+    reader = csv.DictReader(io.StringIO(source.text, newline=""), delimiter="\t", strict=True)
     header = reader.fieldnames or []
     if len(header) != len(set(header)) or set(header) != {"votu", *fields}:
         raise ValueError(f"{path}: expected exactly votu and the declared feature columns")

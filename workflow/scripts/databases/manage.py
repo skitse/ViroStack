@@ -696,8 +696,11 @@ def _prepare_from_recipe(args: argparse.Namespace, spec: dict) -> dict:
         raise ResourceError("--operation-receipt is only valid for build")
     if args.action == "plan":
         return plan(spec, args.resource, args.root)
-    values = prepared_values(args.root.resolve() / args.resource / str(spec["version"]), spec["version"])
-    apply_config(args, values, check_only=True)
+    values: dict = {}
+    if args.write_config:
+        final = args.root.resolve() / args.resource / str(spec["version"])
+        values = prepared_values(final, spec["version"])
+        apply_config(args, values, check_only=True)
     result = prepare_resource(
         args.root,
         spec,
