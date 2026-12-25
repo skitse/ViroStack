@@ -14,6 +14,18 @@ No method change and no change to any result.
   `control/run_records.py`, its decision table in `control/next_step.py` and its text report in
   `control/status_text.py`. `control/layout_import.py` keeps the options and the project writer;
   `control/layout_file.py` reads the layout and `control/layout_scan.py` checks the earlier run.
+- Refactoring of the code that execution fingerprints cover: `control/config.py`, `identity.py`,
+  `modules.py`, `products.py`, `release.py`, `lib/contracts.py`, `lib/feature_products.py`,
+  `lib/publish_products.py` and `databases/manage.py`. `scientific_identity` moved to `control/run_identity.py`,
+  the conformance checks of module directories to `control/module_checks.py`, and the registry, resource
+  checks and downloads of `manage.py` to files of their own beside it. No import cycle is left between the
+  framework files. The planned jobs and commands of every fingerprint scenario are the same; only the hashes
+  of the changed files differ. A finished run keeps its frozen release and is not affected; a run identity
+  computed with this code differs from an earlier one, as after any code change.
+- `manage.py tool-setup` refuses, as `build` already did, when the resource's parent directory became a
+  symlink while the tool was running.
+- `tests/test_lib_old_python.py`: `workflow/scripts/lib` must stay usable in the Python 3.8 and 3.9
+  environments of some rules.
 
 ## 0.1.0-alpha.2 — first release archived on Zenodo
 

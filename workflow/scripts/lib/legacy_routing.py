@@ -1,5 +1,7 @@
 """Read the owner declarations for the historical input protocol."""
 
+from __future__ import annotations
+
 import json
 from functools import cache
 from pathlib import Path
@@ -8,7 +10,7 @@ REPO = Path(__file__).resolve().parents[3]
 
 
 @cache
-def declared_routes(repo):
+def declared_routes(repo: str | Path) -> tuple[dict[str, dict], tuple[tuple[str, dict], ...]]:
     repo = Path(repo).resolve()
     products, reads = {}, {}
     product_ranks = set()
@@ -46,11 +48,11 @@ def declared_routes(repo):
     )
 
 
-def legacy_routes(repo):
+def legacy_routes(repo: str | Path) -> tuple[dict[str, dict], tuple[tuple[str, dict], ...]]:
     products, reads = declared_routes(Path(repo).resolve())
     installed_products, installed_reads = declared_routes(REPO)
     return products or installed_products, reads or installed_reads
 
 
-def route_for_method(method, repo=REPO):
+def route_for_method(method: str, repo: str | Path = REPO) -> dict:
     return next(spec for spec in legacy_routes(repo)[0].values() if spec["method"] == method)

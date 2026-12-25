@@ -763,10 +763,18 @@ REGISTRY: Mapping[str, ErrorInfo] = _Registry()
 class ControlError(ValueError):
     """Base of ConfigError and IdentityError; ``code`` indexes REGISTRY."""
 
-    def __init__(self, message: str = "", *, code: str | None = None, next_step: str | None = None):
+    def __init__(self, message: str = "", *, code: str | None = None, next_step: str | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.next_step = next_step
+
+
+class ConfigError(ControlError):
+    """An actionable configuration or input-contract error."""
+
+
+class IdentityError(ControlError):
+    """A run, release, snapshot or profile identity violation."""
 
 
 def substitute(text: str, config: object = None, run: object = None) -> str:

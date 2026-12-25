@@ -1,5 +1,7 @@
 """Module-owned receipt checks and guidance attached to resource identifiers."""
 
+from __future__ import annotations
+
 from functools import cache
 from pathlib import Path
 
@@ -10,7 +12,7 @@ REPO = Path(__file__).resolve().parents[3]
 
 
 @cache
-def _metadata(repo):
+def _metadata(repo: Path) -> dict[str, tuple[str | None, tuple[Path, str] | None]]:
     result = {}
     for module in discover(repo):
         entries = module.get("database_metadata", {})
@@ -47,11 +49,11 @@ def _metadata(repo):
     return result or (_metadata(REPO) if repo != REPO else {})
 
 
-def licence_notes(repo=REPO):
+def licence_notes(repo: str | Path = REPO) -> dict[str, str]:
     return {name: note for name, (note, _) in _metadata(Path(repo).resolve()).items() if note is not None}
 
 
-def check_database_receipt(repo, resource, path, files):
+def check_database_receipt(repo: str | Path, resource: str, path: Path, files: dict) -> None:
     """Run only the declared check for this resource, in addition to generic verification."""
     _, callback = _metadata(Path(repo).resolve()).get(resource, (None, None))
     if callback is not None:

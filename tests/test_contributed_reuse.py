@@ -99,7 +99,8 @@ release, config = map(Path, sys.argv[1:3])
 features = sys.argv[3] == 'True'
 sys.path.insert(0, str(release / 'workflow/scripts'))
 from control.config import load_context
-from control.identity import begin_attempt, finish_attempt, scientific_identity
+from control.identity import begin_attempt, finish_attempt
+from control.run_identity import scientific_identity
 from control.products import record_products
 
 ctx = load_context(config, release)

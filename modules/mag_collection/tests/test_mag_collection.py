@@ -717,7 +717,7 @@ def test_candidate_assembly_is_declared_input_and_changes_run_identity(tmp_path)
     assert str(assembly.resolve()) in info["input_paths"]
     sys.path.insert(0, str(ROOT / "workflow/scripts"))
     from control.config import load_context
-    from control.identity import scientific_identity
+    from control.run_identity import scientific_identity
 
     ctx = load_context(path, ROOT)
     # Register the exact parsed rule inputs as the Snakefile does.

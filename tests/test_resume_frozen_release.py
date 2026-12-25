@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "workflow/scripts"))
 from control.config import load_context  # noqa: E402
 from control.errors import REGISTRY, render_error  # noqa: E402
-from control.identity import IdentityError, begin_attempt, finish_attempt, scientific_identity  # noqa: E402
+from control.identity import IdentityError, begin_attempt, finish_attempt  # noqa: E402
+from control.run_identity import scientific_identity  # noqa: E402
 from control.release import create_release  # noqa: E402
 from control.snapshot import freeze_configuration  # noqa: E402
 from control.status import build_report  # noqa: E402

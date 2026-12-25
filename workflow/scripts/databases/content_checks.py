@@ -12,7 +12,7 @@ import gzip
 import re
 import zlib
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import BinaryIO, Callable, Iterator
 
 SNIFF_BYTES = 4096
 CHUNK_BYTES = 1 << 20
@@ -69,7 +69,7 @@ def _count_stream(chunks: Iterator[bytes], kind: str) -> int:
     return max(count - 1, 0) if kind == "table" else count
 
 
-def _chunks(handle) -> Iterator[bytes]:
+def _chunks(handle: BinaryIO) -> Iterator[bytes]:
     for chunk in iter(lambda: handle.read(CHUNK_BYTES), b""):
         yield chunk
 
@@ -129,7 +129,7 @@ def check_file(item: Path, rel: str, *, deep: bool) -> int | None:
     return records
 
 
-def _nonempty(path: Path) -> bool:
+def nonempty(path: Path) -> bool:
     return path.is_file() and path.stat().st_size > 0
 
 
@@ -138,7 +138,7 @@ def check_indexes(item: Path, rel: str, *, require_hmm_index: bool = False) -> N
     if item.name.lower().endswith(".hmm"):
         wanted = [item.name + suffix for suffix in HMM_INDEX_SUFFIXES]
         started = any((item.parent / name).exists() for name in wanted)
-        missing = [name for name in wanted if not _nonempty(item.parent / name)]
+        missing = [name for name in wanted if not nonempty(item.parent / name)]
         if (started or require_hmm_index) and missing:
             raise ContentError(
                 f'{rel}: HMM index incomplete; missing or empty {", ".join(missing)} ' '(run hmmpress)'
@@ -150,7 +150,7 @@ def check_indexes(item: Path, rel: str, *, require_hmm_index: bool = False) -> N
         if not found:
             continue
         base = found.group(1) + (found.group(2) or "")
-        missing = [base + suffix for suffix in group if not _nonempty(item.parent / (base + suffix))]
+        missing = [base + suffix for suffix in group if not nonempty(item.parent / (base + suffix))]
         if missing:
             raise ContentError(f'{rel}: BLAST index incomplete; missing or empty {", ".join(missing)}')
 

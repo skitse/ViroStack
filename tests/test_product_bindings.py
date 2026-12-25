@@ -88,7 +88,7 @@ def test_context_commits_typed_import_role_and_bytes(tmp_path):
     import json
 
     from control.config import load_context
-    from control.identity import scientific_identity
+    from control.run_identity import scientific_identity
 
     payload = {
         "schema_version": 1,

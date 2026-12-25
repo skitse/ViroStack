@@ -95,7 +95,8 @@ def test_failed_run_import_requires_complete_declared_directory_and_no_writer(tm
 
 def test_receipt_checks_schema_resource_and_aggregate(tmp_path):
     from types import SimpleNamespace
-    from control.identity import scientific_identity, digest, file_hash
+    from control.identity import digest, file_hash
+    from control.run_identity import scientific_identity
     from control.config import ConfigError
 
     database = tmp_path / "db"
@@ -189,7 +190,7 @@ def test_retry_environment_subset_must_match_original():
 
 def test_scientific_identity_ignores_location_but_keeps_sample_roles(tmp_path):
     from types import SimpleNamespace
-    from control.identity import scientific_identity
+    from control.run_identity import scientific_identity
 
     def context(name, swap=False):
         root = tmp_path / name

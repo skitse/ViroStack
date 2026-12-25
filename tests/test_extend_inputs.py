@@ -20,7 +20,8 @@ import yaml
 from test_extend import CATALOG_FILES, ROOT, World, file_hash, refusal, release  # noqa: F401  (sets sys.path)
 
 from control.config import load_context  # noqa: E402
-from control.identity import begin_attempt, finish_attempt, scientific_identity  # noqa: E402
+from control.identity import begin_attempt, finish_attempt  # noqa: E402
+from control.run_identity import scientific_identity  # noqa: E402
 from control.module_hooks import hook_paths  # noqa: E402
 from control.products import record_products  # noqa: E402
 from control.reuse_routing import read_code, routing_differences  # noqa: E402

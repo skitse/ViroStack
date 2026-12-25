@@ -7,11 +7,16 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from control.identity import IdentityError, atomic_json, digest, file_hash
+from control.errors import IdentityError
+from control.identity import digest, file_hash
+from lib.atomic_json import atomic_json
 
 EXECUTION_ROOTS = ("workflow", "scripts", "config", "resources", "profiles", "modules", "schemas")
 PUBLIC_ROOTS = EXECUTION_ROOTS + ("docs", "skills", "examples")
@@ -26,6 +31,8 @@ PUBLIC_FILES = (
     "THIRD_PARTY_NOTICES.md",
 )
 
+SYMLINK = "Source symlink is outside the release contract"
+CACHES = {"__pycache__", ".snakemake", ".pytest_cache"}
 # User run state and raw data are never source. Model implementations in
 # directories called "models" are legitimate code.
 USER_ARTIFACT_DIRS = {"runs", "results", "support", ".workflow"}
@@ -38,7 +45,7 @@ READ_EXTENSIONS = (".fastq", ".fq", ".fasta", ".fa", ".fna", ".bam", ".cram", ".
 RELEASE_MTIME = 315532800
 
 
-def set_release_times(root):
+def set_release_times(root: str | Path) -> None:
     for path in Path(root).rglob("*"):
         if path.is_file() and not path.is_symlink():
             os.utime(path, (RELEASE_MTIME, RELEASE_MTIME))
@@ -59,7 +66,7 @@ def moved_files(old: dict[str, str], new: dict[str, str]) -> dict[str, str]:
     return {path: gone[sha].pop(0) for path, sha in sorted(new.items()) if path not in old and gone.get(sha)}
 
 
-def unsafe_source_path(path, repo):
+def unsafe_source_path(path: Path, repo: Path) -> bool:
     relative = path.relative_to(repo)
     if any(part.lower() in USER_ARTIFACT_DIRS for part in relative.parts[:-1]):
         return True
@@ -87,9 +94,9 @@ def git_ignored(repo: Path) -> set[Path] | None:
     return {(repo / name).resolve() for name in result.stdout.decode().split("\0") if name}
 
 
-def source_files(repo, execution_only=False):
+def source_files(repo: str | Path, execution_only: bool = False) -> list[Path]:
+    """The files of a release: the execution roots, and the public documentation unless excluded."""
     repo = Path(repo).resolve()
-    files = []
     # Local secrets and caches are kept out by .gitignore, not by a filename blacklist.
     ignored = git_ignored(repo) or set()
     # Also reject obvious data at the repository root, even though root-level
@@ -100,67 +107,52 @@ def source_files(repo, execution_only=False):
         if (path.is_dir() and path.name.lower() in ROOT_ARTIFACT_DIRS) or (
             path.is_file() and unsafe_source_path(path, repo)
         ):
-            raise IdentityError(
-                f"User data or output cannot be packaged in a release: {path}",
-                code="REL001",
-            )
+            raise _user_data(path)
+    files = []
     for root in EXECUTION_ROOTS if execution_only else PUBLIC_ROOTS:
         directory = repo / root
         if directory.is_symlink():
-            raise IdentityError(f"Source symlink is outside the release contract: {directory}", code="REL001")
+            raise IdentityError(f"{SYMLINK}: {directory}", code="REL001")
         if directory.exists():
-            for path in directory.rglob("*"):
-                if any(part in {"__pycache__", ".snakemake", ".pytest_cache"} for part in path.parts):
-                    continue
-                if path.is_symlink():
-                    raise IdentityError(
-                        f"Source symlink is outside the release contract: {path}", code="REL001"
-                    )
-                if path.name == ".DS_Store":
-                    continue
-                if unsafe_source_path(path, repo):
-                    raise IdentityError(
-                        f"User data or output cannot be packaged in a release: {path}",
-                        code="REL001",
-                    )
-                if path.is_file() and path.resolve() not in ignored:
-                    files.append(path)
+            files += [path for path in _tree_files(directory, repo) if path.resolve() not in ignored]
     if not execution_only:
-        for name in PUBLIC_FILES:
-            path = repo / name
-            if path.is_symlink():
-                raise IdentityError(f"Source symlink is outside the release contract: {path}", code="REL001")
-            if path.is_file():
-                if repo not in path.resolve().parents:
-                    raise IdentityError(f"Source is outside the release repository: {path}", code="REL001")
-                files.append(path)
+        files += _public_files(repo)
     return sorted(files)
+
+
+def _user_data(path: Path) -> IdentityError:
+    return IdentityError(f"User data or output cannot be packaged in a release: {path}", code="REL001")
+
+
+def _tree_files(directory: Path, repo: Path) -> Iterator[Path]:
+    """Regular files below one source root; a symlink or user data anywhere in it is an error."""
+    for path in directory.rglob("*"):
+        if not CACHES.isdisjoint(path.parts):
+            continue
+        if path.is_symlink():
+            raise IdentityError(f"{SYMLINK}: {path}", code="REL001")
+        if path.name == ".DS_Store":
+            continue
+        if unsafe_source_path(path, repo):
+            raise _user_data(path)
+        if path.is_file():
+            yield path
+
+
+def _public_files(repo: Path) -> Iterator[Path]:
+    for name in PUBLIC_FILES:
+        path = repo / name
+        if path.is_symlink():
+            raise IdentityError(f"{SYMLINK}: {path}", code="REL001")
+        if path.is_file():
+            if repo not in path.resolve().parents:
+                raise IdentityError(f"Source is outside the release repository: {path}", code="REL001")
+            yield path
 
 
 def compatibility_script_sources(repo: Path, files: dict[str, str]) -> dict[str, str]:
     """Validate tracked script mirrors and return their authoritative copy sources."""
-
-    def script_path(value, prefix):
-        if not isinstance(value, str) or any(char in value for char in ("\\", "\x00", "\r", "\n")):
-            return None
-        path = PurePosixPath(value)
-        if (
-            path.as_posix() != value
-            or ".." in path.parts
-            or path.suffix != ".py"
-            or path.parts[: len(prefix)] != prefix
-            or len(path.parts) <= len(prefix)
-        ):
-            return None
-        return path
-
-    def unique_mapping(pairs):
-        result = dict(pairs)
-        if len(result) != len(pairs):
-            raise ValueError("duplicate compatibility path")
-        return result
-
-    copies = {}
+    copies: dict[str, str] = {}
     for relative in files:
         declaration = PurePosixPath(relative)
         if (
@@ -171,15 +163,9 @@ def compatibility_script_sources(repo: Path, files: dict[str, str]) -> dict[str,
             continue
         if declaration.as_posix() != relative or ".." in declaration.parts:
             raise ValueError(f"Invalid script compatibility declaration path: {relative}")
-        try:
-            mapping = json.loads((repo / relative).read_bytes(), object_pairs_hook=unique_mapping)
-        except (OSError, ValueError) as exc:
-            raise ValueError(f"Unreadable script compatibility declaration: {relative}: {exc}") from exc
-        if not isinstance(mapping, dict) or not mapping:
-            raise ValueError(f"Expected a nonempty script compatibility mapping: {relative}")
-        for legacy, source in mapping.items():
-            target = script_path(legacy, ("workflow", "scripts"))
-            local = script_path(source, ("scripts",))
+        for legacy, source in _script_mapping(repo, relative).items():
+            target = _script_path(legacy, ("workflow", "scripts"))
+            local = _script_path(source, ("scripts",))
             if target is None or local is None:
                 raise ValueError(f"Invalid script compatibility path in {relative}: {legacy!r}")
             owner = (declaration.parent / local).as_posix()
@@ -189,6 +175,40 @@ def compatibility_script_sources(repo: Path, files: dict[str, str]) -> dict[str,
                 raise ValueError(f"Script mirror bytes differ from their owner: {legacy} -> {owner}")
             copies[legacy] = owner
     return copies
+
+
+def _script_mapping(repo: Path, relative: str) -> dict:
+    """Read one declaration file: old script path -> path of the module's own script."""
+
+    def unique_mapping(pairs: list[tuple[str, Any]]) -> dict:
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("duplicate compatibility path")
+        return result
+
+    try:
+        mapping = json.loads((repo / relative).read_bytes(), object_pairs_hook=unique_mapping)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Unreadable script compatibility declaration: {relative}: {exc}") from exc
+    if not isinstance(mapping, dict) or not mapping:
+        raise ValueError(f"Expected a nonempty script compatibility mapping: {relative}")
+    return mapping
+
+
+def _script_path(value: object, prefix: tuple[str, ...]) -> PurePosixPath | None:
+    """``value`` as a normalized Python file path below ``prefix``, or None when it is not one."""
+    if not isinstance(value, str) or any(char in value for char in ("\\", "\x00", "\r", "\n")):
+        return None
+    path = PurePosixPath(value)
+    if (
+        path.as_posix() != value
+        or ".." in path.parts
+        or path.suffix != ".py"
+        or path.parts[: len(prefix)] != prefix
+        or len(path.parts) <= len(prefix)
+    ):
+        return None
+    return path
 
 
 def release_inventory(repo: Path) -> tuple[dict[str, str], dict[str, str]]:
@@ -202,16 +222,15 @@ def release_inventory(repo: Path) -> tuple[dict[str, str], dict[str, str]]:
     return files, mirrors
 
 
-def create_release(repo, destination):
+def create_release(repo: str | Path, destination: str | Path) -> Path:
+    """Copy the sources of ``repo`` into ``destination/RELEASE_ID``, verified and read-only."""
     repo = Path(repo).resolve()
     destination = Path(destination).resolve()
     if destination == repo or repo in destination.parents:
         raise IdentityError("Release destination must be outside the source repository", code="REL002")
     for root in PUBLIC_ROOTS:
         if (repo / root).is_symlink():
-            raise IdentityError(
-                f"Source symlink is outside the release contract: {repo / root}", code="REL001"
-            )
+            raise IdentityError(f"{SYMLINK}: {repo / root}", code="REL001")
     for required in ("workflow/Snakefile", "scripts/pipeline.py"):
         if not (repo / required).is_file():
             raise IdentityError(f"Required release source missing: {required}", code="REL003")
@@ -224,32 +243,12 @@ def create_release(repo, destination):
         verify_release(output)
         return output
     destination.mkdir(parents=True, exist_ok=True)
-    import tempfile
-
     staging = Path(tempfile.mkdtemp(prefix=".preparing-", dir=destination))
     try:
-        for relative, expected in files.items():
-            target = staging / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            source = mirrors.get(relative, relative)
-            if relative in mirrors and file_hash(repo / relative) != expected:
-                raise IdentityError(f"Script mirror changed during freeze: {relative}", code="REL003")
-            shutil.copyfile(repo / source, target)
-            if file_hash(target) != expected:
-                raise IdentityError(f"Source changed during freeze: {relative}", code="REL003")
+        _copy_sources(repo, staging, files, mirrors)
         atomic_json(staging / "release.json", {"schema_version": 1, "release_id": release_id, "files": files})
         verify_release(staging)
-        try:
-            staging.rename(output)
-        except OSError:
-            if not output.is_dir():
-                raise
-            verify_release(output)
-            shutil.rmtree(staging)
-        set_release_times(output)
-        for path in output.rglob("*"):
-            if path.is_file():
-                path.chmod(0o444)
+        _publish(staging, output)
         return output
     except BaseException:
         if staging.exists():
@@ -257,7 +256,34 @@ def create_release(repo, destination):
         raise
 
 
-def verify_release(repo):
+def _copy_sources(repo: Path, staging: Path, files: dict[str, str], mirrors: dict[str, str]) -> None:
+    """Copy every file and check its hash; a script mirror is copied from its owner."""
+    for relative, expected in files.items():
+        target = staging / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if relative in mirrors and file_hash(repo / relative) != expected:
+            raise IdentityError(f"Script mirror changed during freeze: {relative}", code="REL003")
+        shutil.copyfile(repo / mirrors.get(relative, relative), target)
+        if file_hash(target) != expected:
+            raise IdentityError(f"Source changed during freeze: {relative}", code="REL003")
+
+
+def _publish(staging: Path, output: Path) -> None:
+    """Move the prepared tree into place, or keep the identical release another process just made."""
+    try:
+        staging.rename(output)
+    except OSError:
+        if not output.is_dir():
+            raise
+        verify_release(output)
+        shutil.rmtree(staging)
+    set_release_times(output)
+    for path in output.rglob("*"):
+        if path.is_file():
+            path.chmod(0o444)
+
+
+def verify_release(repo: str | Path) -> dict:
     repo = Path(repo).resolve()
     try:
         record = json.loads((repo / "release.json").read_text())

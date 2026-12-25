@@ -7,9 +7,9 @@
   "modules/viral_abundance/scripts/publish_products.py": "ebdb7bb22f16d4e78b347e16f968831e8970a5effc7a66159453dcbc9273aadb",
   "modules/viral_abundance/scripts/summarize.py": "3e04998b6d4b0708260851b23a012147eca1028dacb28d6d625bca85b2bd3841",
   "workflow/scripts/abundance/aggregate_coverm.py": "2b50026c32ea11b1e05fa22742c42466aec094fd3abc7dca6cd0d6e09abcef2c",
-  "workflow/scripts/lib/atomic_json.py": "0882b43114943a38e68e46e28c178eb936421f02799bed6e87401061f35bd1f8",
-  "workflow/scripts/lib/content_hash.py": "e2e5932e165116a60e5d199679ad2d3020051a689401797ee754e8b19ceee5e3",
-  "workflow/scripts/lib/contracts.py": "1a789a9010ecf0c672c3c1c55df5955ee62a6411e5f732c24a061956a8beceb1",
+  "workflow/scripts/lib/atomic_json.py": "6f220987b24a4524a969c5feb30baa0d436fe1b0901c53bbae8ed180c9d75994",
+  "workflow/scripts/lib/content_hash.py": "c7ea42d7c17ce971f0b1231fb7579ae4577de79203d010270d00ef5af94d272a",
+  "workflow/scripts/lib/contracts.py": "6fd7d592b58f73de608a2840ff23dbaea9e3ab1f348dc35eda27e7b576a07c06",
   "workflow/scripts/lib/fasta.py": "0b02327d508f2afc19731c5ba6a526f019ba11695141a9ffe4acd27489c87e0b",
   "workflow/scripts/lib/states.py": "89c179059b74f07c5e8eb206e8d5a51a93a2d28f5125062b65575ac6f9163375"
  },

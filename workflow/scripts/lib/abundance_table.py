@@ -7,8 +7,10 @@ import hashlib
 import io
 import sys
 import tempfile
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "workflow/scripts"))
@@ -37,12 +39,14 @@ class AbundanceSources:
     manifest_sha256: str
 
     @property
-    def legacy_policy(self):
+    def legacy_policy(self) -> str:
         # The compatibility status historically called an imported matrix set explicit.
         return "explicit" if self.origin == "imported" else legacy_policy_label(self.policy)
 
 
-def _checked_sources(manifest, expected, origin, bound_files):
+def _checked_sources(
+    manifest: Path, expected: set[str], origin: str, bound_files: dict[str, str] | None
+) -> AbundanceSources:
     if origin not in {"imported", "this_run"}:
         raise ValueError("Abundance origin must be imported or this_run")
     digest = file_sha256(manifest)
@@ -75,7 +79,7 @@ def _checked_sources(manifest, expected, origin, bound_files):
     )
 
 
-def _raw_matrix(path, digest):
+def _raw_matrix(path: Path, digest: str) -> dict[str, dict[str, str]]:
     """Reuse the validated matrix's exact text tokens rather than formatting its parsed floats."""
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != digest:
@@ -84,7 +88,11 @@ def _raw_matrix(path, digest):
         return {row["vOTU"]: row for row in csv.DictReader(handle, delimiter="\t")}
 
 
-def _sample_metadata(path, sample_ids, reader=read_tsv):
+def _sample_metadata(
+    path: str | Path | None,
+    sample_ids: Iterable[str],
+    reader: Callable[[str | Path], tuple[Sequence[str], list[dict]]] = read_tsv,
+) -> tuple[Sequence[str], dict[str, dict]]:
     if path is None:
         return (), {}
     fields, rows = reader(path)
@@ -99,7 +107,9 @@ def _sample_metadata(path, sample_ids, reader=read_tsv):
     return fields, by_sample
 
 
-def _abundance_rows(expected, samples, matrices, metadata):
+def _abundance_rows(
+    expected: set[str], samples: Sequence[str], matrices: dict, metadata: dict[str, dict]
+) -> Iterator[dict]:
     for votu in sorted(expected):
         for sample in samples:
             row = dict(metadata.get(sample, {}))
@@ -108,7 +118,14 @@ def _abundance_rows(expected, samples, matrices, metadata):
             yield row
 
 
-def abundance_rows(manifest, catalog_ids, *, metadata=None, origin, bound_files=None):
+def abundance_rows(
+    manifest: str | Path,
+    catalog_ids: Iterable[str],
+    *,
+    metadata: str | Path | None = None,
+    origin: str,
+    bound_files: dict[str, str] | None = None,
+) -> tuple[AbundanceSources, tuple[str, ...], Iterator[dict]]:
     """Read one complete set and retain the exact published cells and axis order."""
     manifest = Path(manifest).resolve()
     ids = tuple(catalog_ids)
@@ -126,7 +143,14 @@ def abundance_rows(manifest, catalog_ids, *, metadata=None, origin, bound_files=
     return sources, columns, _abundance_rows(expected, sources.sample_ids, matrices, samples)
 
 
-def retained_abundance_rows(binding, catalog_ids, outdir, metadata=None, *, direct=False):
+def retained_abundance_rows(
+    binding: dict,
+    catalog_ids: Iterable[str],
+    outdir: str | Path,
+    metadata: str | Path | None = None,
+    *,
+    direct: bool = False,
+) -> tuple[Any, tuple[str, ...], Iterator[dict]]:
     """Apply the historical policy and matrix checks to a retained four-file selection."""
     expected = set(catalog_ids)
     if direct:
@@ -145,7 +169,14 @@ def retained_abundance_rows(binding, catalog_ids, outdir, metadata=None, *, dire
     return bundle, columns, rows
 
 
-def write_long_abundance(path, fields, rows, *, protected=(), check_current=None):
+def write_long_abundance(
+    path: str | Path,
+    fields: Sequence[str],
+    rows: Iterable[dict],
+    *,
+    protected: Iterable[str | Path | None] = (),
+    check_current: Callable[[], None] | None = None,
+) -> None:
     """Publish the historical TSV representation atomically."""
     output = Path(path)
     if output.resolve() in {Path(item).resolve() for item in protected if item} or output.is_dir():
@@ -162,7 +193,15 @@ def write_long_abundance(path, fields, rows, *, protected=(), check_current=None
         staged.replace(output)
 
 
-def write_abundance_table(manifest, catalog_ids, output, *, metadata=None, origin, bound_files=None):
+def write_abundance_table(
+    manifest: str | Path,
+    catalog_ids: Iterable[str],
+    output: str | Path,
+    *,
+    metadata: str | Path | None = None,
+    origin: str,
+    bound_files: dict[str, str] | None = None,
+) -> AbundanceSources:
     """Validate a typed set, emit byte-compatible TSV, and return its exact source evidence."""
     manifest = Path(manifest).resolve()
     output = Path(output)
@@ -170,7 +209,7 @@ def write_abundance_table(manifest, catalog_ids, output, *, metadata=None, origi
         manifest, catalog_ids, metadata=metadata, origin=origin, bound_files=bound_files
     )
 
-    def check_manifest():
+    def check_manifest() -> None:
         if file_sha256(manifest) != sources.manifest_sha256:
             raise ValueError("Abundance manifest changed while writing its long table")
 
@@ -179,12 +218,12 @@ def write_abundance_table(manifest, catalog_ids, output, *, metadata=None, origi
     return sources
 
 
-def verify_abundance_table(path, fields, rows):
+def verify_abundance_table(path: str | Path, fields: Sequence[str], rows: Iterable[dict]) -> None:
     """Confirm the shared view has exactly the bytes the input binding implies."""
     checksum = hashlib.sha256()
 
     class DigestStream:
-        def write(self, data):
+        def write(self, data: str) -> None:
             checksum.update(data.encode("utf-8"))
 
     writer = csv.DictWriter(DigestStream(), fieldnames=fields, delimiter="\t")

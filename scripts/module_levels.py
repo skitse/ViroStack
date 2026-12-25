@@ -17,7 +17,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "workflow/scripts"))
-from control.modules import builtin_names, discover, evidence_fields  # noqa: E402
+from control.module_checks import evidence_fields  # noqa: E402
+from control.modules import builtin_names, discover  # noqa: E402
 
 MODULES = builtin_names(REPO)
 README = REPO / "README.md"

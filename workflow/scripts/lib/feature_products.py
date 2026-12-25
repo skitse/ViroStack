@@ -1,13 +1,16 @@
 """Module product declarations and validation of catalog-bound vOTU feature tables."""
 
+from __future__ import annotations
+
+import csv
 import hashlib
 import io
 import json
 import math
 import re
-import csv
+from collections.abc import Collection
 from pathlib import Path, PurePosixPath
-
+from typing import NamedTuple
 from lib.states import COMPLETED, EMPTY_CANDIDATES, FILTERED_ALL, NO_HITS, public_state
 from lib.content_hash import file_sha256
 
@@ -40,11 +43,11 @@ REQUIRED_METADATA = {"type", "unit"}
 OPTIONAL_METADATA = {"description", "compatibility_name"}
 
 
-def name_ok(name):
+def name_ok(name: object) -> bool:
     return isinstance(name, str) and bool(NAME.fullmatch(name)) and "__" not in name
 
 
-def field_specs(fields):
+def field_specs(fields: object) -> dict[str, dict]:
     if not isinstance(fields, dict) or not fields:
         raise ValueError("A feature product requires a nonempty fields map")
     compatibility_names = set()
@@ -75,7 +78,7 @@ def field_specs(fields):
     return fields
 
 
-def retained_feature_fields(fixed, receipt):
+def retained_feature_fields(fixed: dict[str, dict], receipt: dict) -> dict[str, dict]:
     """Extend a declaration with exact new fields from its bound receipt."""
     extra = receipt.get("retained_feature_columns", {})
     if not isinstance(extra, dict) or set(extra) & set(fixed):
@@ -83,7 +86,7 @@ def retained_feature_fields(fixed, receipt):
     return field_specs({**fixed, **extra})
 
 
-def stable_path(value, *, relative=False):
+def stable_path(value: object, *, relative: bool = False) -> str:
     if not isinstance(value, str) or not value.strip() or any(c in value for c in "\\\x00\n\r"):
         raise ValueError("Feature product needs a nonempty file path")
     path = PurePosixPath(value)
@@ -92,7 +95,7 @@ def stable_path(value, *, relative=False):
     return str(path)
 
 
-def feature_spec(value, *, native=False):
+def feature_spec(value: object, *, native: bool = False) -> dict:
     if not isinstance(value, dict) or set(value) != {"type", "table", "status", "fields"}:
         raise ValueError("Feature product requires type, table, status, and fields")
     if value["type"] != FEATURE_TYPE:
@@ -103,7 +106,8 @@ def feature_spec(value, *, native=False):
     return {"type": FEATURE_TYPE, "table": table, "status": status, "fields": field_specs(value["fields"])}
 
 
-def product_spec(value):
+def product_spec(value: object) -> dict:
+    """One ``provides`` entry, checked: type, files by role (or feature table) and routing options."""
     if not isinstance(value, dict) or not isinstance(kind := value.get("type"), str):
         raise ValueError("Product declaration needs a versioned type")
     if kind not in PRODUCT_TYPES:
@@ -112,15 +116,7 @@ def product_spec(value):
     if "preferred" in options and type(options["preferred"]) is not bool:
         raise ValueError("Product preferred must be boolean")
     if "when" in options:
-        clause = options["when"]
-        if not isinstance(clause, dict) or set(clause) not in (
-            {"setting", "equals"},
-            {"setting", "contains"},
-        ):
-            raise ValueError("Product condition needs setting and exactly one of equals or contains")
-        setting = clause["setting"]
-        if not isinstance(setting, str) or not all(name_ok(part) for part in setting.split(".")):
-            raise ValueError("Product condition setting must be a dotted settings path")
+        _check_condition(options["when"])
     value = {key: item for key, item in value.items() if key not in options}
     if kind == FEATURE_TYPE:
         return {**feature_spec(value, native=True), **options}
@@ -135,7 +131,16 @@ def product_spec(value):
     return {"type": kind, "files": files, **options}
 
 
-def declared_products(module, *, include_unrouted=False):
+def _check_condition(clause: object) -> None:
+    """``when``: a dotted setting path and the value it must equal or contain."""
+    if not isinstance(clause, dict) or set(clause) not in ({"setting", "equals"}, {"setting", "contains"}):
+        raise ValueError("Product condition needs setting and exactly one of equals or contains")
+    setting = clause["setting"]
+    if not isinstance(setting, str) or not all(name_ok(part) for part in setting.split(".")):
+        raise ValueError("Product condition setting must be a dotted settings path")
+
+
+def declared_products(module: dict, *, include_unrouted: bool = False) -> dict[str, dict]:
     """Check all declarations. Existing consumers receive only routable feature tables."""
     products = module.get("provides", {})
     if not isinstance(products, dict) or any(not name_ok(name) for name in products):
@@ -150,13 +155,13 @@ def declared_products(module, *, include_unrouted=False):
     }
 
 
-def input_kind(kind):
+def input_kind(kind: object) -> str:
     if not isinstance(kind, str) or kind not in INPUT_PRODUCTS:
         raise ValueError(f"Unknown required product type {kind!r}; expected one of {sorted(INPUT_PRODUCTS)}")
     return kind
 
 
-def requirement_spec(value):
+def requirement_spec(value: object) -> tuple[str | dict, tuple[str, ...]]:
     if isinstance(value, str):
         kind = input_kind(value)
         return kind, ("type", kind)
@@ -174,7 +179,7 @@ def requirement_spec(value):
     raise ValueError("module.yaml requires entries must be a product type, optional or one_of")
 
 
-def declared_requirements(module, *, include_unrouted=False):
+def declared_requirements(module: dict, *, include_unrouted: bool = False) -> list[str | dict]:
     """Check all requirements and keep legacy runtime binding separate from declarations."""
     requirements = module.get("requires", [])
     if not isinstance(requirements, list):
@@ -191,7 +196,7 @@ def declared_requirements(module, *, include_unrouted=False):
     return checked
 
 
-def external_product(manifest_path):
+def external_product(manifest_path: str | Path) -> tuple[str, dict]:
     manifest = Path(manifest_path)
     document = json.loads(manifest.read_text(encoding="utf-8"))
     if (
@@ -207,7 +212,7 @@ def external_product(manifest_path):
     return "import." + document["name"], spec
 
 
-def valid_cell(value, kind):
+def valid_cell(value: str, kind: str) -> bool:
     if value in {"", "NA"}:
         return True
     if any(char in value for char in "\t\n\r\x00"):
@@ -221,76 +226,106 @@ def valid_cell(value, kind):
     return bool(NUMBER.fullmatch(value)) and math.isfinite(float(value))
 
 
-def load_features(specifications, catalog, ids, source_names=(), *, results=None):
+class FeatureSource(NamedTuple):
+    """One feature table bound to the catalog by its receipt."""
+
+    name: str
+    spec: dict
+    fields: dict[str, dict]  # declared and retained columns
+    state: str
+    data: bytes
+
+    @property
+    def columns(self) -> dict[str, str]:
+        """Field -> its column in the joined table, ``MODULE__PRODUCT__FIELD``."""
+        return {field: "__".join((*self.name.split("."), field)) for field in self.fields}
+
+
+def load_features(
+    specifications: dict,
+    catalog: str | Path,
+    ids: Collection[str],
+    source_names: Collection[str] = (),
+    *,
+    results: Path | None = None,
+) -> tuple[dict[str, dict[str, str]], list[dict], list[dict]]:
     """Validate and join feature sources without making unavailable rows numeric zeros."""
     if not isinstance(specifications, dict):
         raise ValueError("Feature sources must be keyed by qualified product name")
-    records, columns, sources = {}, [], []
+    records: dict[str, dict[str, str]] = {}
+    columns: list[dict] = []
+    sources: list[dict] = []
     if not specifications:
         return records, columns, sources
     catalog_digest = file_sha256(catalog)
-    for source, value in specifications.items():
-        pieces = source.split(".")
-        if len(pieces) != 2 or any(not name_ok(part) for part in pieces) or source in source_names:
-            raise ValueError(f"Invalid or conflicting feature source {source!r}")
-        spec = feature_spec(value)
-        path = spec["table"]
-        receipt = json.loads(Path(spec["status"]).read_text(encoding="utf-8"))
-        data = Path(path).read_bytes()
-        if (
-            not isinstance(receipt, dict)
-            or type(receipt.get("output_schema_version")) is not int
-            or (
-                receipt["output_schema_version"] != 1
-                or receipt.get("catalog_sha256") != catalog_digest
-                or receipt.get("table_sha256") != hashlib.sha256(data).hexdigest()
-            )
-        ):
-            raise ValueError(f"{source}: feature table or catalog does not match its status SHA-256")
-        word = receipt.get("state")
-        if not isinstance(word, str):
-            raise ValueError(f"{source}: missing or invalid feature state")
-        state = public_state(word)
-        if state not in {COMPLETED, *UNAVAILABLE} or (state == EMPTY_CANDIDATES) != (not ids):
-            raise ValueError(f"{source}: feature state {state} disagrees with the catalog")
-        reader = csv.DictReader(
-            io.StringIO(data.decode("utf-8-sig"), newline=""), delimiter="\t", strict=True
-        )
-        fields = retained_feature_fields(spec["fields"], receipt)
-        header = reader.fieldnames or []
-        if len(header) != len(set(header)) or set(header) != {"votu", *fields}:
-            raise ValueError(f"{path}: expected exactly votu and the declared feature columns")
-        names = {field: "__".join((*pieces, field)) for field in fields}
-        seen = set()
-        for row in reader:
-            if None in row or None in row.values() or row["votu"] not in ids or row["votu"] in seen:
-                raise ValueError(f"{path}:{reader.line_num}: unknown, duplicate or malformed vOTU row")
-            votu = row["votu"]
-            seen.add(votu)
-            for field, output in names.items():
-                cell = row[field]
-                if not valid_cell(cell, fields[field]["type"]):
-                    raise ValueError(f"{path}:{reader.line_num}: invalid {fields[field]['type']} in {field}")
-                records.setdefault(votu, {})[output] = cell
-        if bool(seen) != (state == COMPLETED):
-            raise ValueError(f"{source}: feature state {state} disagrees with table rows")
+    for name, value in specifications.items():
+        pieces = name.split(".")
+        if len(pieces) != 2 or any(not name_ok(part) for part in pieces) or name in source_names:
+            raise ValueError(f"Invalid or conflicting feature source {name!r}")
+        source = _read_source(name, feature_spec(value), catalog_digest, ids)
+        for votu, cells in _feature_rows(source, ids).items():
+            records.setdefault(votu, {}).update(cells)
+        names = source.columns
         columns.extend(
-            {"source": source, "column": names[field], **metadata} for field, metadata in fields.items()
-        )
-        native = (
-            results is not None
-            and pieces[0] != "import"
-            and all(
-                Path(spec[key]).resolve().is_relative_to((results / pieces[0]).resolve())
-                for key in ("table", "status")
-            )
+            {"source": name, "column": names[field], **metadata} for field, metadata in source.fields.items()
         )
         sources.append(
             {
-                "source": source,
-                "state": state,
-                "path": path,
-                "origin": "this_run" if native else "imported",
+                "source": name,
+                "state": source.state,
+                "path": source.spec["table"],
+                "origin": "this_run" if _made_here(source, results) else "imported",
             }
         )
     return records, columns, sources
+
+
+def _read_source(name: str, spec: dict, catalog_digest: str, ids: Collection[str]) -> FeatureSource:
+    """Read a feature table and check it against its receipt, the catalog and its state."""
+    receipt = json.loads(Path(spec["status"]).read_text(encoding="utf-8"))
+    data = Path(spec["table"]).read_bytes()
+    if (
+        not isinstance(receipt, dict)
+        or type(receipt.get("output_schema_version")) is not int
+        or receipt["output_schema_version"] != 1
+        or receipt.get("catalog_sha256") != catalog_digest
+        or receipt.get("table_sha256") != hashlib.sha256(data).hexdigest()
+    ):
+        raise ValueError(f"{name}: feature table or catalog does not match its status SHA-256")
+    word = receipt.get("state")
+    if not isinstance(word, str):
+        raise ValueError(f"{name}: missing or invalid feature state")
+    state = public_state(word)
+    if state not in {COMPLETED, *UNAVAILABLE} or (state == EMPTY_CANDIDATES) != (not ids):
+        raise ValueError(f"{name}: feature state {state} disagrees with the catalog")
+    return FeatureSource(name, spec, retained_feature_fields(spec["fields"], receipt), state, data)
+
+
+def _feature_rows(source: FeatureSource, ids: Collection[str]) -> dict[str, dict[str, str]]:
+    """The table's checked cells by vOTU and joined column name."""
+    path, fields, names = source.spec["table"], source.fields, source.columns
+    text = io.StringIO(source.data.decode("utf-8-sig"), newline="")
+    reader = csv.DictReader(text, delimiter="\t", strict=True)
+    header = reader.fieldnames or []
+    if len(header) != len(set(header)) or set(header) != {"votu", *fields}:
+        raise ValueError(f"{path}: expected exactly votu and the declared feature columns")
+    rows: dict[str, dict[str, str]] = {}
+    for row in reader:
+        if None in row or None in row.values() or row["votu"] not in ids or row["votu"] in rows:
+            raise ValueError(f"{path}:{reader.line_num}: unknown, duplicate or malformed vOTU row")
+        for field, spec in fields.items():
+            if not valid_cell(row[field], spec["type"]):
+                raise ValueError(f"{path}:{reader.line_num}: invalid {spec['type']} in {field}")
+        rows[row["votu"]] = {names[field]: row[field] for field in fields}
+    if bool(rows) != (source.state == COMPLETED):
+        raise ValueError(f"{source.name}: feature state {source.state} disagrees with table rows")
+    return rows
+
+
+def _made_here(source: FeatureSource, results: Path | None) -> bool:
+    """Both files are in the producing module's directory of this run's results."""
+    owner = source.name.split(".")[0]
+    if results is None or owner == "import":
+        return False
+    home = (results / owner).resolve()
+    return all(Path(source.spec[key]).resolve().is_relative_to(home) for key in ("table", "status"))

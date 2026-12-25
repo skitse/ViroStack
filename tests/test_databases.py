@@ -320,7 +320,7 @@ def test_dvf_scientific_identity_rechecks_membership_and_calibration(tmp_path):
 
     root = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(root / "workflow/scripts"))
-    from control.identity import scientific_identity
+    from control.run_identity import scientific_identity
     from control.config import ConfigError
 
     db = dvf_fixture(tmp_path / "dvf")
@@ -584,7 +584,7 @@ def _database_context(tmp_path, db, receipt):
 
 @pytest.mark.parametrize("change", ["add", "remove", "modify", "empty_directory"])
 def test_complete_directory_identity_rejects_unlisted_payload_change(tmp_path, change):
-    from control.identity import scientific_identity
+    from control.run_identity import scientific_identity
     from control.config import ConfigError
 
     db = tmp_path / "db"
@@ -619,7 +619,7 @@ def test_complete_directory_identity_rejects_unlisted_payload_change(tmp_path, c
 
 
 def test_old_receipt_requires_reregistration_and_new_receipt_preserves_old(tmp_path):
-    from control.identity import scientific_identity
+    from control.run_identity import scientific_identity
     from control.config import ConfigError
 
     db = tmp_path / "db"

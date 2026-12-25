@@ -1,5 +1,8 @@
 """Project saved representative-table cells, retaining their lexical values and order."""
 
+from __future__ import annotations
+
+from collections.abc import Collection
 from pathlib import Path
 
 from lib.content_hash import file_sha256
@@ -7,7 +10,14 @@ from lib.feature_products import field_specs, retained_feature_fields
 from lib.tables import read_tsv
 
 
-def retain_projection(source, fixed_fields, *, id_column, prefix="", reserved=()):
+def retain_projection(
+    source: str | Path,
+    fixed_fields: dict[str, dict],
+    *,
+    id_column: str,
+    prefix: str = "",
+    reserved: Collection[str] = (),
+) -> tuple[dict[str, dict], dict[str, dict[str, str]], dict]:
     """Return typed fields, raw records and the order evidence for a saved projection."""
     source = Path(source)
     digest = file_sha256(source)

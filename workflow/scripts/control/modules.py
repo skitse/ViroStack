@@ -41,7 +41,7 @@ equal to the one in ``config/stages.yaml``) and ``rules.smk``, and no ``config.y
 
 The core reads the list from here: ``control.config.MODULES`` is the built-in modules followed by the
 discovered ones, defaults come from ``config.yaml``, the stage from ``module.yaml``, the Snakefile includes
-``rules.smk``, frozen releases contain ``modules/``. ``check_module`` is the conformance check
+``rules.smk``, frozen releases contain ``modules/``. ``control.module_checks`` holds the conformance check
 (``scripts/module_conformance.py``, run by ``scripts/check.py``). This module imports only the standard
 library and PyYAML, because ``control.config`` uses it at import time.
 """
@@ -50,16 +50,15 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Callable, Iterable
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
-REQUIRED_FILES = ("module.yaml", "config.yaml", "rules.smk", "skill.md")
 RULE = re.compile(r"^(\s*)(?:rule|checkpoint)\s+(\w+)\s*:", re.M)
-ENV = re.compile(r"""CTX\.env\(\s*['"]([^'"]+)['"]\s*\)""")
-PATH_HELPERS = ("CTX.result(", "CTX.work(", "CTX.log(")
 SHARED_ENVS = "workflow/envs"
 SHIPPED_REGISTRY = "resources/databases/registry.yaml"
 # Files in workflow/envs that are not rule environments; a module may not use these names.
@@ -149,7 +148,7 @@ def archived_sample_requirements(repo: Path) -> frozenset[str] | None:
     return archived_configuration_set(repo, "SAMPLE_MODULES")
 
 
-def sample_requirements(repo: Path, descriptions: list[dict], *, fallback=()) -> set[str]:
+def sample_requirements(repo: Path, descriptions: list[dict], *, fallback: Iterable[str] = ()) -> set[str]:
     """Read sample requirements from the selected source layout."""
     archived = archived_sample_requirements(Path(repo))
     if archived is not None:
@@ -163,12 +162,14 @@ def sample_requirements(repo: Path, descriptions: list[dict], *, fallback=()) ->
     return {name for name, required in declared.items() if required} if declared else set(fallback)
 
 
-def configuration_records(descriptions, inherited, field):
+def configuration_records(descriptions: list[dict], inherited: list[dict], field: str) -> dict[str, dict]:
     """Index an owner's declared config field, using an installed record for earlier manifests."""
     return {module["name"]: module for module in [*inherited, *descriptions] if field in module}
 
 
-def configured_input_names(repo: Path, descriptions, shared, *, fallback=()) -> set[str]:
+def configured_input_names(
+    repo: Path, descriptions: list[dict], shared: Iterable[str], *, fallback: Iterable[str] = ()
+) -> set[str]:
     """Input keys declared by the selected layout, with archived literals intact."""
     archived = archived_configuration_set(Path(repo), "INPUTS")
     if archived is not None:
@@ -285,7 +286,7 @@ def rule_declaration_paths(repo: Path) -> list[Path]:
     ]
 
 
-def declared_rule_entries(paths, read) -> tuple[str, ...]:
+def declared_rule_entries(paths: Iterable[str | Path], read: Callable[[Any], str]) -> tuple[str, ...]:
     """Order ranked rule source names independently of the filesystem enumeration."""
     ranks, owners = {}, set()
     for path in paths:
@@ -313,7 +314,7 @@ def declared_rule_entries(paths, read) -> tuple[str, ...]:
     return tuple(ranks[rank] for rank in sorted(ranks))
 
 
-def legacy_rule_entries(snakefile: str, *, required=True) -> tuple[str, ...]:
+def legacy_rule_entries(snakefile: str, *, required: bool = True) -> tuple[str, ...]:
     """Read the exact old inventory when opening a release that predates declarations."""
     found = re.search(r"^RULE_FILES = \((.*?)^\)", snakefile, re.M | re.S)
     if not found:
@@ -389,7 +390,7 @@ def rule_bodies(text: str) -> list[tuple[str, str]]:
     """(rule name, body text) for every rule in a rules file."""
     matches = list(RULE.finditer(text))
     bodies = []
-    for index, match in enumerate(matches):
+    for match in matches:
         indent = len(match.group(1))
         lines = []
         for line in text[match.end() :].splitlines()[1:]:
@@ -398,235 +399,3 @@ def rule_bodies(text: str) -> list[tuple[str, str]]:
             lines.append(line)
         bodies.append((match.group(2), "\n".join(lines)))
     return bodies
-
-
-def directive_entries(body: str, directive: str) -> list[str]:
-    """Entries of one directive in a rule body: its inline value, or one per line at the entries' indent."""
-    lines = body.splitlines()
-    for index, line in enumerate(lines):
-        match = re.match(rf"^(\s*){directive}:\s*(.*)$", line)
-        if not match:
-            continue
-        indent, inline = len(match.group(1)), match.group(2).strip()
-        if inline:
-            return [inline]
-        block = []
-        for following in lines[index + 1 :]:
-            if following.strip() and len(following) - len(following.lstrip()) <= indent:
-                break
-            if following.strip():
-                block.append(following)
-        if not block:
-            return []
-        entry_indent = min(len(item) - len(item.lstrip()) for item in block)
-        entries: list[str] = []
-        for item in block:
-            # A closing bracket at the entry indent ends the previous (multi-line) entry.
-            if len(item) - len(item.lstrip()) == entry_indent and not item.lstrip().startswith(
-                (")", "]", "}")
-            ):
-                entries.append(item.strip())
-            else:
-                entries[-1] += " " + item.strip()
-        return entries
-    return []
-
-
-def check_module(
-    directory: Path, repo: Path, stages: list[str], builtin: tuple[str, ...] | None = None
-) -> list[str]:
-    """Problems that keep a module directory from conforming; empty when it conforms."""
-    directory, repo = Path(directory), Path(repo)
-    if builtin is None:
-        builtin = builtin_names(repo)
-    if directory.name in builtin:
-        return check_builtin_module(directory, repo)
-    problems = [f"missing {name}" for name in REQUIRED_FILES if not (directory / name).is_file()]
-    if problems:
-        return problems
-    module = describe(directory)
-    name = directory.name
-    if module.get("name") != name:
-        problems.append("module.yaml: name differs from the directory name")
-    if module.get("stage") not in stages:
-        problems.append(f"module.yaml: stage must be one of {stages}")
-    for key in ("summary", "methods"):
-        if not str(module.get(key) or "").strip():
-            problems.append(f"module.yaml: {key} is empty")
-    evidence = module.get("evidence") or {}
-    if not isinstance(evidence, dict) or not str(evidence.get("level") or "").strip():
-        problems.append("module.yaml: evidence.level is missing (the evidence record)")
-    from lib.feature_products import declared_products, declared_requirements
-
-    for contract in (declared_requirements, declared_products):
-        try:
-            contract(module)
-        except ValueError as exc:
-            problems.append(str(exc))
-    try:
-        environments = environment_index(repo)
-    except ValueError as exc:
-        problems.append(str(exc))
-        environments = {}
-    parameters = yaml.safe_load((directory / "config.yaml").read_text()) or {}
-    if not isinstance(parameters, dict):
-        problems.append("config.yaml: must be a mapping of parameters")
-    else:
-        problems += chunk_problems(parameters)
-    text = (directory / "rules.smk").read_text()
-    if not re.search(rf"""^if CTX\.enabled\(\s*['"]{name}['"]\s*\)\s*:""", text, re.M):
-        problems.append(f'rules.smk: rules must sit under `if CTX.enabled("{name}"):`')
-    bodies = rule_bodies(text)
-    if not bodies:
-        problems.append("rules.smk: no rule")
-    for rule, body in bodies:
-        for directive in ("log", "benchmark", "conda"):
-            if not re.search(rf"^\s*{directive}:", body, re.M):
-                problems.append(f"rule {rule}: no {directive}:")
-        outputs = directive_entries(body, "output")
-        for entry in outputs:
-            if "ensure(" not in entry and "directory(" not in entry:
-                problems.append(f"rule {rule}: output not wrapped in ensure(): {entry}")
-        for directive in ("output", "log", "benchmark"):
-            for entry in outputs if directive == "output" else directive_entries(body, directive):
-                if not any(helper in entry for helper in PATH_HELPERS):
-                    problems.append(
-                        f"rule {rule}: {directive} path not from CTX.result/CTX.work/CTX.log: {entry}"
-                    )
-        for env in ENV.findall(body):
-            yaml_file = environment_path(repo, env, environments)
-            if not yaml_file.is_file():
-                problems.append(f"rule {rule}: environment {env} does not exist")
-            elif not list(yaml_file.parent.glob(f"{env}.*.pin.txt")):
-                problems.append(f"rule {rule}: environment {env} has no pin file")
-    if not (directory / "skill.md").read_text().strip():
-        problems.append("skill.md is empty")
-    problems += optional_file_problems(directory, repo, environments)
-    return problems
-
-
-def chunk_problems(parameters: dict) -> list[str]:
-    """A template's ``chunks:`` mapping holds step -> 1: chunking is off by default (lib/chunks.py)."""
-    chunks = parameters.get("chunks")
-    if chunks is None:
-        return []
-    if not isinstance(chunks, dict) or not chunks:
-        return ["config.yaml: chunks must map step names to chunk counts"]
-    return [
-        f"config.yaml: chunks.{step} must default to 1 (a project raises it), not {count!r}"
-        for step, count in chunks.items()
-        if count != 1 or isinstance(count, bool)
-    ]
-
-
-def evidence_fields(module: dict) -> dict[str, str]:
-    """Read the passive verification fields of a staged module declaration."""
-    evidence = module.get("evidence")
-    required = {"level", "record", "next_gate"}
-    if not isinstance(evidence, dict) or not required <= evidence.keys() <= required | {"execution_content"}:
-        raise ValueError("module.yaml: evidence requires level, record and next_gate")
-    values = {**evidence, "execution_content": evidence.get("execution_content", "")}
-    if any(not isinstance(value, str) or any(c in value for c in "|\r\n") for value in values.values()):
-        raise ValueError("module.yaml: evidence fields must be single-line strings without table delimiters")
-    if not values["level"].strip():
-        raise ValueError("module.yaml: evidence.level is empty")
-    return values
-
-
-def check_builtin_module(directory: Path, repo: Path) -> list[str]:
-    """Problems of a built-in module's directory: it holds the rules, the rest stays in its records.
-
-    Its rules are the existing ones, moved unchanged; they are not held to the added modules' rule
-    checks here (a move does not edit them), their own tests and the evidence table cover them.
-    """
-    name = directory.name
-    problems = [
-        f"missing {item}" for item in ("module.yaml", "rules.smk") if not (directory / item).is_file()
-    ]
-    if problems:
-        return problems
-    module = describe(directory)
-    if module.get("name") != name:
-        problems.append("module.yaml: name differs from the directory name")
-    if (Path(repo) / "config/stages.yaml").is_file():
-        listed = yaml.safe_load((Path(repo) / "config/stages.yaml").read_text())["stages"]
-        stage = next((stage for stage, members in listed.items() if name in members), None)
-        if module.get("stage") not in (None, stage):
-            problems.append(f"module.yaml: stage must be {stage}, as in config/stages.yaml")
-    records = {
-        "methods": "workflow/scripts/control/methods.py",
-    }
-    problems += [
-        f"module.yaml: {key} of a built-in module is recorded in {record}, not here"
-        for key, record in records.items()
-        if key in module
-    ]
-    if "evidence" in module:
-        try:
-            evidence_fields(module)
-        except ValueError as exc:
-            problems.append(str(exc))
-    local, legacy = directory / "config.yaml", legacy_module_template(repo, name)
-    if local.is_file() and legacy.is_file():
-        problems.append(f"config.yaml: defaults are also declared in config/modules/{name}.yaml")
-    elif not module_template(repo, name).is_file():
-        problems.append(f"config.yaml: missing parameter template for {name}")
-    text = (directory / "rules.smk").read_text()
-    if not re.search(rf"""^if CTX\.enabled\(\s*['"]{name}['"]\s*\)\s*:""", text, re.M):
-        problems.append(f'rules.smk: rules must sit under `if CTX.enabled("{name}"):`')
-    try:
-        environments = environment_index(repo)
-    except ValueError as exc:
-        problems.append(str(exc))
-        environments = {}
-    return problems + optional_file_problems(directory, repo, environments)
-
-
-def optional_file_problems(directory: Path, repo: Path, environments: dict[str, Path]) -> list[str]:
-    """Problems of the optional files: claims.yaml, databases.yaml, smoke.yaml, tests/."""
-    name, problems = directory.name, []
-    claims = directory / "claims.yaml"
-    if claims.is_file():
-        data = yaml.safe_load(claims.read_text()) or {}
-        items = data.get("claims") if isinstance(data, dict) else None
-        if not isinstance(items, list) or not items:
-            problems.append("claims.yaml: needs a nonempty claims list")
-        else:
-            for item in items:
-                if not isinstance(item, dict) or not all(
-                    str(item.get(k) or "").strip() for k in ("id", "may", "may_not")
-                ):
-                    problems.append("claims.yaml: every claim needs id, may and may_not")
-                elif not str(item["id"]).startswith(f"{name}."):
-                    problems.append(f"claims.yaml: claim id {item['id']} must start with {name}.")
-    smoke = directory / "smoke.yaml"
-    if smoke.is_file():
-        data = yaml.safe_load(smoke.read_text()) or {}
-        own = {path.stem for path in (directory / "envs").glob("*.yaml")}
-        if not isinstance(data, dict) or not all(
-            isinstance(commands, list) and commands and all(isinstance(c, str) for c in commands)
-            for commands in data.values()
-        ):
-            problems.append("smoke.yaml: must map environment names to nonempty command lists")
-        else:
-            problems += [
-                f"smoke.yaml: {env} is not an environment in envs/" for env in sorted(set(data) - own)
-            ]
-    tests = directory / "tests"
-    if tests.is_dir():
-        problems += [
-            f"tests/{path.name}: test files are named test_{name}*.py (pytest needs unique names)"
-            for path in sorted(tests.glob("test_*.py"))
-            if not path.name.startswith(f"test_{name}")
-        ]
-    if (directory / "databases.yaml").is_file():
-        try:
-            from databases.manage import ResourceError, load_registry  # only the check needs it
-        except ImportError as exc:  # pragma: no cover - workflow/scripts not on sys.path
-            problems.append(f"databases.yaml: cannot load the registry code ({exc})")
-        else:
-            try:
-                load_registry(Path(repo) / SHIPPED_REGISTRY)
-            except (ResourceError, ValueError) as exc:
-                problems.append(f"databases.yaml: {exc}")
-    return problems

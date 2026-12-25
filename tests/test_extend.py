@@ -22,8 +22,8 @@ from control.identity import (
     file_hash,
     finish_attempt,
     identify_path,
-    scientific_identity,
 )
+from control.run_identity import scientific_identity
 from control.modules import environment_path
 from control.products import record_products, verify_import
 from control.release import create_release

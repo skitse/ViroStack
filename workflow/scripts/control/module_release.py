@@ -10,7 +10,8 @@ import yaml
 
 from control import lock
 from control.identity import IdentityError, file_hash
-from control.modules import NAME, all_rule_files, builtin_names, check_module, discover, rule_bodies
+from control.module_checks import check_module
+from control.modules import NAME, all_rule_files, builtin_names, discover, rule_bodies
 from control.release import create_release, source_files, verify_release
 from control.stages import load_stages
 

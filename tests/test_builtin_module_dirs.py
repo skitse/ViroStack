@@ -11,7 +11,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "workflow/scripts"))
 from control.config import ConfigError, rule_files  # noqa: E402
-from control import modules  # noqa: E402
+from control import module_checks, modules  # noqa: E402
 
 COPIED = ("workflow", "config", "scripts", "resources", "profiles", "modules", "schemas")
 MOVED = "gene_sharing"
@@ -102,7 +102,7 @@ def test_its_other_records_stay_in_one_place(tmp_path):
     directory = copy / "modules" / MOVED
     stages = ["reads", "viruses", "quantify", "annotate", "mags"]
     builtin = modules.builtin_names(copy)
-    assert modules.check_module(directory, copy, stages, builtin) == []
+    assert module_checks.check_module(directory, copy, stages, builtin) == []
     (copy / "config/stages.yaml").write_text(f"stages:\n  annotate: [{MOVED}]\n")
     manifest = directory / "module.yaml"
     metadata = yaml.safe_load(manifest.read_text())
@@ -111,7 +111,7 @@ def test_its_other_records_stay_in_one_place(tmp_path):
     old = copy / "config/modules" / f"{MOVED}.yaml"
     old.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(directory / "config.yaml", old)
-    problems = "\n".join(modules.check_module(directory, copy, stages, builtin))
+    problems = "\n".join(module_checks.check_module(directory, copy, stages, builtin))
     assert "stage must be annotate" in problems
     assert "evidence requires level, record and next_gate" in problems
     assert "methods of a built-in module is recorded in" in problems

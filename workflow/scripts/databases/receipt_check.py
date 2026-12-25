@@ -9,20 +9,11 @@ same-mtime content change.
 
 from __future__ import annotations
 
-import hashlib
 import os
 import stat
 from pathlib import Path
 
-HASH_BLOCK = 1 << 20
-
-
-def sha256_file(path: Path) -> str:
-    result = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(HASH_BLOCK), b""):
-            result.update(block)
-    return result.hexdigest()
+from lib.content_hash import file_sha256 as sha256_file
 
 
 def _walk(path: Path) -> tuple[dict, list[str]]:

@@ -1,7 +1,11 @@
 """Resolve versioned products from declarations and explicit project imports."""
 
+from __future__ import annotations
+
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from control.errors import REGISTRY
 from control.modules import describe
@@ -17,7 +21,6 @@ from lib.feature_products import (
     stable_path,
 )
 
-
 ABUNDANCE_KIND = "abundance_set@1"
 ABUNDANCE_CHOICE_CODE = "CFG023"
 
@@ -32,19 +35,33 @@ class Product:
     preferred: bool = False
 
 
-def files_of(spec):
+class ProductContext(Protocol):
+    """What binding a product uses of ``control.config.Context``."""
+
+    repo: Path
+
+    def products(self, kind: str) -> tuple[Product, ...]: ...
+
+    def product(self, kind: str, *, name: str | None = None) -> Product: ...
+
+    def module(self, name: str) -> dict: ...
+
+    def data_path(self, value: object) -> str: ...
+
+
+def files_of(spec: dict) -> dict[str, str]:
     if spec["type"] == FEATURE_TYPE:
         return {role: spec[role] for role in ("table", "status")}
     return spec["files"]
 
 
 class BindingError(ValueError):
-    def __init__(self, message, code):
+    def __init__(self, message: str, code: str) -> None:
         super().__init__(message)
         self.code = code
 
 
-def check_roles(kind, files, schemas):
+def check_roles(kind: str, files: dict[str, str], schemas: dict[str, dict] | None) -> None:
     """A bundle is bound as one manifest or one complete set of member roles."""
     if kind == FEATURE_TYPE:
         return
@@ -68,7 +85,9 @@ def check_roles(kind, files, schemas):
         raise ValueError(f"{kind} needs one file")
 
 
-def explicit_products(raw, external, *, schemas=None):
+def explicit_products(
+    raw: object, external: Callable[[str], str], *, schemas: dict[str, dict] | None = None
+) -> tuple[dict, list[Product]]:
     """Validate a config block and bind every path as an ordinary external input."""
     if not isinstance(raw, dict) or any(not name_ok(name) for name in raw):
         raise ValueError("inputs.products must map product identifiers to explicit imports")
@@ -100,7 +119,7 @@ def explicit_products(raw, external, *, schemas=None):
     return canonical, products
 
 
-def condition_matches(condition, settings, module):
+def condition_matches(condition: dict, settings: Callable[[str], dict] | None, module: str) -> bool:
     if settings is None:
         raise ValueError(f"Product conditions need effective settings for {module}")
     value = settings(module)
@@ -115,7 +134,14 @@ def condition_matches(condition, settings, module):
     return condition["contains"] in value
 
 
-def produced_products(descriptions, enabled, output, *, schemas=None, settings=None):
+def produced_products(
+    descriptions: list[dict],
+    enabled: Callable[[str], bool],
+    output: Callable[..., str],
+    *,
+    schemas: dict[str, dict] | None = None,
+    settings: Callable[[str], dict] | None = None,
+) -> list[Product]:
     products = []
     for description in descriptions:
         module = description["name"]
@@ -139,7 +165,7 @@ def produced_products(descriptions, enabled, output, *, schemas=None, settings=N
     return products
 
 
-def abundance_sources(products):
+def abundance_sources(products: Iterable[Product]) -> dict[str, tuple[Product, ...]]:
     """Abundance sets grouped by where they come from: each import, and each producing module."""
     sources = {}
     for item in products:
@@ -149,7 +175,9 @@ def abundance_sources(products):
     return {source: tuple(items) for source, items in sources.items()}
 
 
-def resolve_abundance_source(products, choice=None):
+def resolve_abundance_source(
+    products: Iterable[Product], choice: str | None = None
+) -> tuple[str | None, tuple[Product, ...]]:
     """(source, its abundance sets): the one source every consumer of a run reads (audit V48, V30).
 
     ``choice`` is ``inputs.abundance_set``: an imported set (``import.NAME``) or an enabled module
@@ -180,7 +208,7 @@ def resolve_abundance_source(products, choice=None):
     return source, items
 
 
-def select_product(products, kind, *, name=None):
+def select_product(products: Iterable[Product], kind: str, *, name: str | None = None) -> Product:
     if kind not in PRODUCT_TYPES:
         raise ValueError(f"Unknown product type {kind!r}")
     selected = [item for item in products if item.kind == kind and (name is None or item.name == name)]
@@ -199,7 +227,9 @@ def select_product(products, kind, *, name=None):
     return selected[0]
 
 
-def validate_requirements(descriptions, enabled, products):
+def validate_requirements(
+    descriptions: list[dict], enabled: Callable[[str], bool], products: list[Product]
+) -> None:
     """Check presence only; consumers bind a particular product before reading it."""
     for descriptor in descriptions:
         module = descriptor["name"]
@@ -218,7 +248,7 @@ def validate_requirements(descriptions, enabled, products):
                     raise ValueError(f"{module} needs one of {', '.join(choices)}")
 
 
-def bundle_member_paths(product, schema, external):
+def bundle_member_paths(product: Product, schema: dict, external: Callable[[str], str]) -> dict[str, str]:
     """Resolve known members before a manifest can enter the workflow dependency graph."""
     files = dict(product.files)
     if schema["format"] != "bundle" or "manifest" not in files:
@@ -237,7 +267,14 @@ def bundle_member_paths(product, schema, external):
     return files
 
 
-def select_bundle_for_member(context, kind, role, previous_path=None, *, name=None):
+def select_bundle_for_member(
+    context: ProductContext,
+    kind: str,
+    role: str,
+    previous_path: str | Path | None = None,
+    *,
+    name: str | None = None,
+) -> tuple[Product, dict[str, str]]:
     """Bind a whole product and keep a historical member selection when applicable."""
     schema = schema_registry(context.repo / "schemas")[kind]
     if schema["format"] != "bundle" or role not in schema["members"]:
@@ -259,7 +296,9 @@ def select_bundle_for_member(context, kind, role, previous_path=None, *, name=No
     return product, bundle_member_paths(product, schema, context.data_path)
 
 
-def retained_bundle_member(context, kind, role, candidates):
+def retained_bundle_member(
+    context: ProductContext, kind: str, role: str, candidates: Collection[Product]
+) -> str | None:
     """Resolve a historical member path using the selected producer's declarations."""
     if any(item.origin == "imported" for item in candidates):
         return None

@@ -1,12 +1,14 @@
 """Verify per-sample caller support before using it as evidence in candidate selection."""
 
+from __future__ import annotations
+
 import csv
 import hashlib
 import io
 from pathlib import Path
 
 
-def read_imported_support(path, sequences):
+def read_imported_support(path: str | Path, sequences: dict[str, str]) -> tuple[dict, dict]:
     """Return native-shaped rows and a receipt for exactly the bytes that were checked."""
     content = Path(path).read_bytes()
     reader = csv.DictReader(io.StringIO(content.decode("utf-8"), newline=""), delimiter="\t")

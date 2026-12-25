@@ -1,12 +1,15 @@
 """Resolve an API provided by exactly one module in an installed checkout."""
 
+from __future__ import annotations
+
 from pathlib import Path
+from types import ModuleType
 
 from control.module_hooks import load_hooks
 from control.modules import describe, module_dirs
 
 
-def load_api(repo, name):
+def load_api(repo: str | Path, name: str) -> ModuleType:
     root = Path(repo).resolve()
     matches = []
     for directory in module_dirs(root):

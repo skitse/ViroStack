@@ -1,5 +1,7 @@
 """Project one bound abundance set as a long table."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import sys
@@ -16,7 +18,7 @@ from lib.catalog_input import verified_catalog  # noqa: E402
 from lib.fasta import read_fasta  # noqa: E402
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", required=True)
     parser.add_argument("--catalog-manifest")

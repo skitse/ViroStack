@@ -110,7 +110,7 @@ def test_a_hard_coded_path_does_not_conform(tmp_path):
 
 
 def test_directive_entries_reads_inline_and_block_values():
-    from control.modules import directive_entries
+    from control.module_checks import directive_entries
 
     body = (
         "        input:\n            contigs=x,\n"
@@ -327,7 +327,7 @@ def test_a_builder_environment_in_a_module_directory_is_found(tmp_path):
 
 
 def test_directive_entries_join_an_entry_whose_closing_bracket_is_at_the_entry_indent():
-    from control.modules import directive_entries
+    from control.module_checks import directive_entries
 
     body = "    output:\n        ensure(\n            scatter.x(CTX.work('m', '{scatteritem}'))\n        ),\n    log:\n"
     assert directive_entries(body, "output") == ["ensure( scatter.x(CTX.work('m', '{scatteritem}')) ),"]

@@ -20,7 +20,8 @@ from control.append import (
     verify_protected,
 )
 from control.config import load_context
-from control.identity import IdentityError, begin_attempt, file_hash, finish_attempt, scientific_identity
+from control.identity import IdentityError, begin_attempt, file_hash, finish_attempt
+from control.run_identity import scientific_identity
 from control.products import record_products
 from control.release import create_release
 from control.snapshot import freeze_configuration

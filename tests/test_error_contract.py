@@ -18,6 +18,9 @@ CONTROL = ROOT / "workflow/scripts/control"
 NAMES = (
     "config",
     "identity",
+    "run_identity",
+    "run_records",
+    "next_step",
     "profile",
     "release",
     "snapshot",

@@ -21,6 +21,7 @@ from control.config import ConfigError, imported_membership_error
 from control.identity import file_hash
 from control.import_products import CATALOG_ROLE, CLUSTER_ROLE, MEMBER_ROLE, ROLE_DECLARATIONS, RUN_ROLES
 from control.layout_file import COLUMNS, Condition, Layout, SampleProduct, Stage
+from databases.content_checks import nonempty
 from lib.fasta import read_fasta
 
 SAMPLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")  # control.config: samples-table ids
@@ -46,10 +47,6 @@ class Found:
 def _some(items: list[str]) -> str:
     more = f"\n  ... and {len(items) - SHOWN} more" if len(items) > SHOWN else ""
     return "\n  " + "\n  ".join(items[:SHOWN]) + more
-
-
-def _usable(path: Path) -> bool:
-    return path.is_file() and path.stat().st_size > 0
 
 
 def _problem(path: Path) -> str:
@@ -156,8 +153,8 @@ def _with_provenance(
     fasta: Path, table: Path, id_column: str, sample: str, missing: list[str], differing: list[str]
 ) -> int | None:
     """Number of sequences, or None. An empty FASTA is accepted when the provenance table lists none."""
-    if not _usable(table) or not fasta.is_file():
-        missing += [_problem(path) for path in (table, fasta) if not _usable(path)]
+    if not nonempty(table) or not fasta.is_file():
+        missing += [_problem(path) for path in (table, fasta) if not nonempty(path)]
         return None
     columns, rows = _table(table)
     if id_column not in columns:
@@ -222,7 +219,7 @@ def _choose(run: Path, sample: str, product: SampleProduct, missing: list, diffe
         table = run / product.fallback.when.table.format(sample=sample)
         if table.is_file():
             extra.append(file_record(f"{product.name}_condition", table, sample, digest=True))
-    if not all(_usable(path) for path in primary.values()):
+    if not all(nonempty(path) for path in primary.values()):
         alternative = _fallback_paths(run, sample, product, primary, missing)
         if alternative is None:
             return None
@@ -261,7 +258,7 @@ def _fallback_paths(
     run: Path, sample: str, product: SampleProduct, primary: dict[str, Path], missing: list[str]
 ) -> dict[str, Path] | None:
     """The fallback files when they may stand in for unusable primary ones; None after saying why not."""
-    unusable = [path for path in primary.values() if not _usable(path)]
+    unusable = [path for path in primary.values() if not nonempty(path)]
     if product.fallback is None:
         missing += [_problem(path) for path in unusable]
         return None
@@ -273,8 +270,8 @@ def _fallback_paths(
         missing += [f"{_problem(path)} ({why}, so the fallback cannot stand in)" for path in unusable]
         return None
     alternative = _paths(run, sample, product.fallback.columns)
-    if not all(_usable(path) for path in alternative.values()):
-        missing += [_problem(path) for path in [*unusable, *alternative.values()] if not _usable(path)]
+    if not all(nonempty(path) for path in alternative.values()):
+        missing += [_problem(path) for path in [*unusable, *alternative.values()] if not nonempty(path)]
         return None
     return alternative
 
@@ -300,7 +297,7 @@ def scan(layout: Layout, from_run: Path, stage_name: str) -> Found:
     missing = [
         _problem(run / layout.run_products[role])
         for role in stage.run_products
-        if not _usable(run / layout.run_products[role])
+        if not nonempty(run / layout.run_products[role])
     ]
     differing: list[str] = []
     for sample in folders:

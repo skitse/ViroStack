@@ -1,5 +1,7 @@
 """Run-level destinations and platform requirements declared by modules."""
 
+from __future__ import annotations
+
 from functools import cache
 from pathlib import Path
 
@@ -9,7 +11,7 @@ REPO = Path(__file__).resolve().parents[3]
 
 
 @cache
-def declared_layout(repo):
+def declared_layout(repo: Path) -> dict[str, dict]:
     records = {}
     roots = set()
     for directory in module_dirs(repo):
@@ -31,15 +33,15 @@ def declared_layout(repo):
     return records
 
 
-def layout(repo=REPO):
+def layout(repo: str | Path = REPO) -> dict[str, dict]:
     return declared_layout(Path(repo).resolve()) or declared_layout(REPO)
 
 
-def output_owners(repo=REPO):
+def output_owners(repo: str | Path = REPO) -> dict[str, str]:
     return {item["root"]: name for name, item in layout(repo).items()}
 
 
-def landing_page(repo=REPO):
+def landing_page(repo: str | Path = REPO) -> Path:
     records = layout(repo)
     if len(records) != 1:
         raise ValueError("The workflow needs one declared landing page")

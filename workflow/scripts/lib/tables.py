@@ -28,11 +28,11 @@ def read_tsv(path: Path | str, required: Sequence[str] = ()) -> tuple[list[str],
         for number, values in enumerate(reader, start=2):
             if len(values) != len(header):
                 raise ValueError(f"{path}:{number}: expected {len(header)} fields, found {len(values)}")
-            rows.append(dict(zip(header, values)))
+            rows.append(dict(zip(header, values)))  # noqa: B905
     return header, rows
 
 
-def read_legacy_tsv(path):
+def read_legacy_tsv(path: str | Path) -> tuple[Sequence[str], list[dict[str, str]]]:
     """Read a historical table, ignoring empty physical lines as DictReader does."""
     with Path(path).open(newline="") as handle:
         reader = csv.DictReader(handle, delimiter="\t")

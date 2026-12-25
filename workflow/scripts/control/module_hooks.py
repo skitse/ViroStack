@@ -1,16 +1,27 @@
 """Find Context extension methods in module directories, then import them on demand."""
 
+from __future__ import annotations
+
 import ast
 import hashlib
 import importlib.util
 import sys
 from functools import cache
 from pathlib import Path
-from types import MethodType
+from types import MethodType, ModuleType
+from typing import Any, Protocol
 
+from control.errors import ConfigError
 from control.modules import configuration_records, discover, module_dirs
 
 REPO = Path(__file__).resolve().parents[3]
+
+
+class HookContext(Protocol):
+    """What a hook lookup reads from ``control.config.Context``."""
+
+    repo: Path
+    _modules: dict[str, dict]
 
 
 @cache
@@ -38,7 +49,7 @@ def hook_paths(repo: Path) -> dict[str, Path]:
 
 
 @cache
-def load_hooks(path: Path):
+def load_hooks(path: Path) -> ModuleType:
     identity = hashlib.sha256(str(path).encode()).hexdigest()[:12]
     name = f"_virostack_hooks_{path.parent.name}_{identity}"
     spec = importlib.util.spec_from_file_location(name, path)
@@ -67,7 +78,7 @@ def archived_context_methods(repo: Path) -> frozenset[str] | None:
     return None
 
 
-def bind_hook(context, name: str):
+def bind_hook(context: HookContext, name: str) -> MethodType:
     """Bind a method to the Context for the requested checkout or frozen release."""
     repo = object.__getattribute__(context, "repo")
     if repo != REPO:
@@ -115,7 +126,7 @@ def compatibility_export_paths(repo: Path, namespace: str) -> dict[str, Path]:
     return paths
 
 
-def compatibility_export(repo: Path, namespace: str, name: str):
+def compatibility_export(repo: Path, namespace: str, name: str) -> Any:
     """Load a previously published symbol from its owner."""
     path = compatibility_export_paths(repo, namespace).get(name)
     if path is None:
@@ -123,10 +134,10 @@ def compatibility_export(repo: Path, namespace: str, name: str):
     return getattr(load_hooks(path), name)
 
 
-def run_configuration_hooks(context, descriptions, inherited, phase: str) -> None:
+def run_configuration_hooks(
+    context: HookContext, descriptions: list[dict], inherited: list[dict], phase: str
+) -> None:
     """Run the selected owner callback at a known configuration phase."""
-    from control.config import ConfigError, REPO
-
     roots = (context.repo, REPO)
     for name, owner in configuration_records(descriptions, inherited, "configuration_hooks").items():
         if name not in context._modules:

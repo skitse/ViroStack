@@ -11,11 +11,13 @@ import csv
 import importlib.util
 import json
 import re
+from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import Any, NoReturn
 
 import yaml
 
-from control.errors import ControlError
+from control.errors import ConfigError
 from control.module_hooks import (
     bind_hook,
     compatibility_export,
@@ -27,6 +29,7 @@ from control.modules import ordered_rule_paths
 from control.run_layout import layout
 from control.product_bindings import (
     ABUNDANCE_KIND,
+    Product,
     explicit_products,
     produced_products,
     resolve_abundance_source,
@@ -46,8 +49,9 @@ from control.modules import (
     rule_paths,
     sample_requirements,
 )
-from lib.feature_products import PRODUCT_TYPES, declared_requirements, name_ok
 from lib.abundance_bundle import ABUNDANCE_METRICS
+from lib.atomic_json import atomic_json
+from lib.feature_products import PRODUCT_TYPES, declared_requirements, name_ok
 from lib.legacy_routing import legacy_routes
 
 REPO = Path(__file__).resolve().parents[3]
@@ -65,11 +69,7 @@ SUMMARY_MATRICES = ABUNDANCE_METRICS
 RETIRED_FIELDS = {"defaults_contract"}
 
 
-class ConfigError(ControlError):
-    """An actionable configuration or input-contract error."""
-
-
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     """Resolve a previously public configuration symbol from its declared owner."""
     if name == "__all__":
         current = {symbol for symbol in globals() if not symbol.startswith("_")}
@@ -79,7 +79,7 @@ def __getattr__(name):
     return compatibility_export(REPO, "config", name)
 
 
-def rule_files(repo, entries=None):
+def rule_files(repo: str | Path, entries: Iterable[str] | None = None) -> list[Path]:
     """Resolve declared rules, with the historical low-level route for older callers."""
     try:
         root = Path(repo)
@@ -90,7 +90,7 @@ def rule_files(repo, entries=None):
         raise ConfigError(str(exc), code="CFG017") from exc
 
 
-def read_yaml(path):
+def read_yaml(path: str | Path) -> dict:
     path = Path(path)
     try:
         value = yaml.safe_load(path.read_text())
@@ -101,7 +101,7 @@ def read_yaml(path):
     return value
 
 
-def load_module_defaults(repo):
+def load_module_defaults(repo: Path) -> dict[str, dict]:
     """The module templates of this checkout: the only source of default values."""
     defaults = {}
     for name, template in module_templates(repo).items():
@@ -116,7 +116,7 @@ def load_module_defaults(repo):
 MIN_SNAKEMAKE = (9, 23, 1)
 
 
-def check_controller_version(installed=None):
+def check_controller_version(installed: str | None = None) -> None:
     """Accept a final Snakemake 9 release from 9.23.1 on; Snakemake 10 may change the APIs used here."""
     from importlib.metadata import version
 
@@ -130,17 +130,17 @@ def check_controller_version(installed=None):
         )
 
 
-def require_explicit_config(effective, source):
+def require_explicit_config(effective: dict, source: str | Path) -> None:
     """Reject command-line overrides: only the named configuration is authoritative."""
     declared = read_yaml(source)
 
-    def same(left, right):
+    def same(left: Any, right: Any) -> bool:
         if type(left) is not type(right):
             return False
         if isinstance(left, dict):
             return left.keys() == right.keys() and all(same(left[key], right[key]) for key in left)
         if isinstance(left, list):
-            return len(left) == len(right) and all(same(a, b) for a, b in zip(left, right))
+            return len(left) == len(right) and all(same(a, b) for a, b in zip(left, right, strict=True))
         return left == right
 
     if not same(effective, declared):
@@ -150,7 +150,7 @@ def require_explicit_config(effective, source):
         )
 
 
-def keys(value, allowed, label):
+def keys(value: object, allowed: Iterable[str], label: str) -> None:
     if not isinstance(value, dict):
         raise ConfigError(f"{label} must be a mapping", code="CFG005")
     unexpected = set(value) - set(allowed)
@@ -158,19 +158,19 @@ def keys(value, allowed, label):
         raise ConfigError(f"Unknown {label} field(s): {', '.join(sorted(unexpected))}", code="CFG005")
 
 
-def resolve(value, base):
+def resolve(value: object, base: str | Path) -> Path:
     if not isinstance(value, str) or not value.strip():
         raise ConfigError("A nonempty path string is required", code="CFG006")
     path = Path(value).expanduser()
     return (path if path.is_absolute() else Path(base) / path).resolve()
 
 
-def _setting_path_ok(path):
+def _setting_path_ok(path: object) -> bool:
     """A setting name, or a dotted path to a nested one (``extensions.name``)."""
     return isinstance(path, str) and all(name_ok(part) for part in path.split("."))
 
 
-def nested_setting(settings, path):
+def nested_setting(settings: object, path: str) -> tuple[bool, Any]:
     """Return (True, value) for a dotted setting path present in ``settings``, else (False, None)."""
     value = settings
     for part in path.split("."):
@@ -180,7 +180,7 @@ def nested_setting(settings, path):
     return True, value
 
 
-def moved_parameters(declaration):
+def moved_parameters(declaration: dict) -> dict[str, dict]:
     """Read compatibility metadata for settings that moved or were removed."""
     moves = declaration.get("moved_parameters", {})
     if not isinstance(moves, dict):
@@ -215,7 +215,7 @@ def moved_parameters(declaration):
     return moves
 
 
-def reject_moved_parameters(module, overrides, declaration, source):
+def reject_moved_parameters(module: str, overrides: object, declaration: dict, source: Path) -> None:
     """A retired editable key requires an explicit move, which keeps snapshots unambiguous."""
     if not isinstance(overrides, dict):
         return
@@ -242,7 +242,7 @@ def reject_moved_parameters(module, overrides, declaration, source):
             )
 
 
-def merge_settings(defaults, override, label):
+def merge_settings(defaults: dict, override: object, label: str) -> dict:
     """Merge explicitly supplied settings, rejecting misspelled template fields."""
     if not isinstance(override, dict):
         raise ConfigError(f"{label} must be a mapping", code="CFG005")
@@ -271,6 +271,18 @@ def merge_settings(defaults, override, label):
     return result
 
 
+IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+CONFIG_KEYS = {
+    "schema_version",
+    "project",
+    "assay",
+    "samples",
+    "run",
+    "modules",
+    "inputs",
+    "databases",
+    "reuse",
+}
 REUSE_KEYS = {
     "schema_version",
     "source_run",
@@ -284,7 +296,7 @@ REUSE_KEYS = {
 REUSE_ENTRY_KEYS = {"module", "product", "relative_path", "path", "sha256", "bytes", "binds"}
 
 
-def load_reuse_record(value, base, sources):
+def load_reuse_record(value: Any, base: Path, sources: list[Path]) -> dict:
     """The reuse record of an extended run: a path to its JSON file or the same mapping inline."""
     if isinstance(value, str):
         file = resolve(value, base)
@@ -306,28 +318,53 @@ def load_reuse_record(value, base, sources):
     return value
 
 
+def _abundance_choice_ok(choice: object) -> bool:
+    """``MODULE`` or ``import.NAME``."""
+    if not isinstance(choice, str):
+        return False
+    parts = choice.split(".")
+    named = all(name_ok(part) for part in parts)
+    return named and (len(parts) == 1 or (len(parts) == 2 and parts[0] == "import"))
+
+
 class Context:
-    def __init__(self, raw, source, repo):
+    def __init__(self, raw: dict, source: str | Path, repo: str | Path) -> None:
+        """Read one configuration in a fixed order: each step uses what the earlier ones resolved."""
         self.repo = Path(repo).resolve()
         self._legacy_products, self._read_routes = legacy_routes(self.repo)
         self.source = Path(source).resolve()
         self.config_sources = [self.source]
-        keys(
-            raw,
-            {
-                "schema_version",
-                "project",
-                "assay",
-                "samples",
-                "run",
-                "modules",
-                "inputs",
-                "databases",
-                "reuse",
-            }
-            | RETIRED_FIELDS,
-            "config",
-        )
+        self._check_version(raw)
+        module_defaults = load_module_defaults(self.repo)
+        project_id = self._read_locations(raw)
+        self.targets = []
+        self.requirements = []
+        self.input_paths = set()
+        self.sample_rows = {}
+        self._modules = {}
+        descriptions = _discover(self.repo)
+        inherited = _discover(REPO) if self.repo != REPO else []
+        guarded = [] if archived_configuration_set(self.repo, "INPUTS") is not None else descriptions
+        typed_imports, imported = self._read_inputs(raw.get("inputs") or {}, descriptions)
+        samples_path = self._read_samples(raw.get("samples"))
+        declarations = {module["name"]: module for module in descriptions}
+        self._read_modules(raw.get("modules") or {}, module_defaults, declarations)
+        self._read_products(descriptions, declarations, imported)
+        run_configuration_hooks(self, guarded, inherited, "validate")
+        self._require_samples(descriptions)
+        run_configuration_hooks(self, guarded, inherited, "notice")
+        self._check_assay(raw["assay"], configuration_records(guarded, inherited, "assay_requirement"))
+        self._read_databases(raw.get("databases"))
+        self.reuse = None
+        if raw.get("reuse"):
+            self.reuse = load_reuse_record(raw["reuse"], self.source.parent, self.config_sources)
+        self.config = self._effective(project_id, raw["assay"], samples_path, typed_imports)
+        self._resolve_needed_inputs()
+        run_configuration_hooks(self, guarded, inherited, "initialize")
+
+    def _check_version(self, raw: dict) -> None:
+        """Known top-level fields and schema version; a retired field becomes a notice."""
+        keys(raw, CONFIG_KEYS | RETIRED_FIELDS, "config")
         if type(raw.get("schema_version")) is not int or raw["schema_version"] != 1:
             raise ConfigError(
                 "schema_version must be 1; this release reads only version-1 configurations", code="CFG007"
@@ -337,11 +374,13 @@ class Context:
             "the run records its effective configuration instead. You may delete the line."
             for name in sorted(RETIRED_FIELDS & set(raw))
         ]
-        module_defaults = load_module_defaults(self.repo)
+
+    def _read_locations(self, raw: dict) -> str:
+        """Set the project root and the run directory; return the project identifier."""
         keys(raw.get("project"), {"id", "root"}, "project")
         self.project = resolve(raw["project"].get("root"), self.source.parent)
         project_id = raw["project"].get("id")
-        if not isinstance(project_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", project_id):
+        if not isinstance(project_id, str) or not IDENTIFIER.fullmatch(project_id):
             raise ConfigError("project.id must be a safe nonempty identifier", code="CFG006")
         if raw.get("assay") not in {"metagenome", "virome"}:
             raise ConfigError("assay must be metagenome or virome", code="CFG006")
@@ -353,104 +392,104 @@ class Context:
             )
         if self.run in self.source.parents:
             raise ConfigError("Editable config must be outside the run directory", code="CFG010")
-        self.targets = []
-        self.requirements = []
-        self.input_paths = set()
-        self.sample_rows = {}
-        self._modules = {}
-        descriptions = _discover(self.repo)
-        inherited = _discover(REPO) if self.repo != REPO else []
-        guard_descriptions = (
-            [] if archived_configuration_set(self.repo, "INPUTS") is not None else descriptions
-        )
+        return project_id
+
+    def _read_inputs(self, supplied: dict, descriptions: list[dict]) -> tuple[dict, list]:
+        """Set the named inputs and the chosen abundance set; return the typed imports as (declared, bound)."""
         try:
-            allowed_inputs = configured_input_names(self.repo, descriptions, SHARED_INPUTS, fallback=INPUTS)
+            allowed = configured_input_names(self.repo, descriptions, SHARED_INPUTS, fallback=INPUTS)
         except ValueError as exc:
             raise ConfigError(str(exc), code="CFG006") from exc
-        supplied = raw.get("inputs") or {}
-        keys(supplied, allowed_inputs | {"products", "abundance_set"}, "inputs")
+        keys(supplied, allowed | {"products", "abundance_set"}, "inputs")
         self._inputs = {
-            key: self._external(supplied[key]) for key in supplied if key in allowed_inputs and supplied[key]
+            key: self._external(supplied[key]) for key in supplied if key in allowed and supplied[key]
         }
         try:
-            typed_imports, imported_products = explicit_products(supplied.get("products", {}), self._external)
+            typed_imports, imported = explicit_products(supplied.get("products", {}), self._external)
         except ConfigError:
             raise
         except ValueError as exc:
             raise ConfigError(str(exc), code=getattr(exc, "code", "CFG006")) from exc
-        self.input_paths.update(
-            Path(file) for product in imported_products for file in product.files.values()
-        )
+        self.input_paths.update(Path(file) for product in imported for file in product.files.values())
         # Which abundance set every consumer reads (audit V48, V30): resolved once, by abundance_source().
         self._abundance_choice = supplied.get("abundance_set")
-        parts = self._abundance_choice.split(".") if isinstance(self._abundance_choice, str) else None
-        if self._abundance_choice is not None and (
-            parts is None
-            or not all(name_ok(part) for part in parts)
-            or not (len(parts) == 1 or (len(parts) == 2 and parts[0] == "import"))
-        ):
+        if self._abundance_choice is not None and not _abundance_choice_ok(self._abundance_choice):
             raise ConfigError(
                 "inputs.abundance_set must name an imported abundance set (import.NAME) or a module "
                 "that produces abundance_set@1 in this run",
                 code="CFG023",
             )
         self._abundance_source = None
-        samples_path = None
-        if raw.get("samples") is not None:
-            samples_path = resolve(raw["samples"], self.project)
-            self.input_paths.add(samples_path)
+        return typed_imports, imported
+
+    def _read_samples(self, declared: str | None) -> Path | None:
+        """Read the samples table into ``sample_rows`` and ``samples``; return its path."""
+        path = None
+        if declared is not None:
+            path = resolve(declared, self.project)
+            self.input_paths.add(path)
             try:
-                with samples_path.open(newline="") as handle:
+                with path.open(newline="") as handle:
                     reader = csv.DictReader(handle, delimiter="\t")
                     if not reader.fieldnames or "sample" not in reader.fieldnames:
                         raise ConfigError("samples table requires a sample column", code="CFG011")
                     if len(reader.fieldnames) != len(set(reader.fieldnames)):
                         raise ConfigError("samples table has duplicate column names", code="CFG011")
                     for row in reader:
-                        if None in row:
-                            raise ConfigError("samples table row has extra fields", code="CFG011")
-                        name = row.get("sample", "").strip()
-                        if not name or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
-                            raise ConfigError(f"Unsafe or empty sample ID: {name!r}", code="CFG011")
-                        if name in self.sample_rows:
-                            raise ConfigError(f"Duplicate sample ID: {name}", code="CFG011")
-                        normalized = {key: (value or "").strip() for key, value in row.items()}
-                        for key in SAMPLE_COLUMNS - {"sample"}:
-                            if normalized.get(key):
-                                normalized[key] = self._external(normalized[key])
-                        self.sample_rows[name] = normalized
+                        self._add_sample(row)
             except OSError as exc:
-                raise ConfigError(f"Cannot read samples table {samples_path}: {exc}", code="CFG011") from exc
+                raise ConfigError(f"Cannot read samples table {path}: {exc}", code="CFG011") from exc
         self.samples = list(self.sample_rows)
-        choices = raw.get("modules") or {}
+        return path
+
+    def _add_sample(self, row: dict) -> None:
+        if None in row:
+            raise ConfigError("samples table row has extra fields", code="CFG011")
+        name = row.get("sample", "").strip()
+        if not name or not IDENTIFIER.fullmatch(name):
+            raise ConfigError(f"Unsafe or empty sample ID: {name!r}", code="CFG011")
+        if name in self.sample_rows:
+            raise ConfigError(f"Duplicate sample ID: {name}", code="CFG011")
+        normalized = {key: (value or "").strip() for key, value in row.items()}
+        for key in SAMPLE_COLUMNS - {"sample"}:
+            if normalized.get(key):
+                normalized[key] = self._external(normalized[key])
+        self.sample_rows[name] = normalized
+
+    def _read_modules(self, choices: dict, module_defaults: dict, declarations: dict[str, dict]) -> None:
+        """Merge each module's settings into its defaults; every module of the checkout gets an entry."""
         keys(choices, module_defaults, "modules")
-        declarations = {module["name"]: module for module in descriptions}
-        for name in module_defaults:
+        for name, defaults in module_defaults.items():
             entry = choices.get(name, {"enabled": False})
             keys(entry, {"enabled", "config", "parameters"}, f"modules.{name}")
             if type(entry.get("enabled", False)) is not bool:
                 raise ConfigError(f"modules.{name}.enabled must be true or false", code="CFG006")
             if "config" in entry and "parameters" in entry:
                 raise ConfigError(f"modules.{name}: choose config or parameters, not both", code="CFG006")
-            defaults = module_defaults[name]
-            settings = entry.get("parameters", {})
-            source = self.source
-            if entry.get("config"):
-                source = resolve(entry["config"], self.source.parent)
-                if source == legacy_module_template(self.repo, name) and not source.is_file():
-                    source = module_template(self.repo, name)
-                self.config_sources.append(source)
-                settings = read_yaml(source)
+            settings, source = self._module_settings(name, entry)
             reject_moved_parameters(name, settings, declarations.get(name, {}), source)
             self._modules[name] = {
                 "enabled": entry.get("enabled", False),
                 "parameters": merge_settings(defaults, settings, f"modules.{name}"),
             }
+
+    def _module_settings(self, name: str, entry: dict) -> tuple[dict, Path]:
+        """A module's own settings and the file that states them."""
+        if not entry.get("config"):
+            return entry.get("parameters", {}), self.source
+        source = resolve(entry["config"], self.source.parent)
+        if source == legacy_module_template(self.repo, name) and not source.is_file():
+            source = module_template(self.repo, name)
+        self.config_sources.append(source)
+        return read_yaml(source), source
+
+    def _read_products(self, descriptions: list[dict], declarations: dict[str, dict], imported: list) -> None:
+        """Collect what the enabled modules and the imports provide and check what the modules require."""
         builtins = frozenset(builtin_names(self.repo))
         self._contributed = {name: module for name, module in declarations.items() if name not in builtins}
         try:
             self._products = [
-                *imported_products,
+                *imported,
                 *produced_products(descriptions, self.enabled, self.result, settings=self.module),
             ]
             validate_requirements(descriptions, self.enabled, self._products)
@@ -464,82 +503,91 @@ class Context:
             }
         except ValueError as exc:
             raise ConfigError(str(exc), code=getattr(exc, "code", "CFG006")) from exc
-        run_configuration_hooks(self, guard_descriptions, inherited, "validate")
-        if not self.samples:
-            try:
-                required_samples = sample_requirements(self.repo, descriptions, fallback=SAMPLE_MODULES)
-            except ValueError as exc:
-                raise ConfigError(str(exc), code="CFG006") from exc
-            needing_samples = sorted(
-                {name for name in self._modules if name in required_samples and self.enabled(name)}
-                | {
-                    name
-                    for name, needs in self._product_needs.items()
-                    if any(self._legacy_products.get(kind, {}).get("scope") == "sample" for kind in needs)
-                }
+
+    def _require_samples(self, descriptions: list[dict]) -> None:
+        """Without a samples table, no enabled module may need a sample."""
+        if self.samples:
+            return
+        try:
+            required = sample_requirements(self.repo, descriptions, fallback=SAMPLE_MODULES)
+        except ValueError as exc:
+            raise ConfigError(str(exc), code="CFG006") from exc
+        needing = {name for name in self._modules if name in required and self.enabled(name)}
+        needing |= {
+            name
+            for name, needs in self._product_needs.items()
+            if any(self._legacy_products.get(kind, {}).get("scope") == "sample" for kind in needs)
+        }
+        if needing:
+            raise ConfigError(
+                "These enabled modules require at least one sample: " + ", ".join(sorted(needing)),
+                code="CFG012",
             )
-            if needing_samples:
-                raise ConfigError(
-                    "These enabled modules require at least one sample: " + ", ".join(needing_samples),
-                    code="CFG012",
-                )
-        run_configuration_hooks(self, guard_descriptions, inherited, "notice")
-        for name, module in configuration_records(guard_descriptions, inherited, "assay_requirement").items():
-            if name in self._modules and self.enabled(name):
-                requirement = module["assay_requirement"]
-                if (
-                    not isinstance(requirement, dict)
-                    or set(requirement) != {"assay", "message"}
-                    or not all(isinstance(value, str) and value for value in requirement.values())
-                ):
-                    raise ConfigError(f"{name}: invalid assay_requirement", code="CFG006")
-                if raw["assay"] != requirement["assay"]:
-                    raise ConfigError(requirement["message"], code="CFG013")
+
+    def _check_assay(self, assay: str, records: dict[str, dict]) -> None:
+        for name, module in records.items():
+            if name not in self._modules or not self.enabled(name):
+                continue
+            requirement = module["assay_requirement"]
+            if (
+                not isinstance(requirement, dict)
+                or set(requirement) != {"assay", "message"}
+                or not all(isinstance(value, str) and value for value in requirement.values())
+            ):
+                raise ConfigError(f"{name}: invalid assay_requirement", code="CFG006")
+            if assay != requirement["assay"]:
+                raise ConfigError(requirement["message"], code="CFG013")
+
+    def _read_databases(self, declared: str | None) -> None:
         self.databases = {}
         # Names a selected tool asked for without a configured path, in the order asked (db()).
         self.missing_databases = []
-        if raw.get("databases"):
-            file = resolve(raw["databases"], self.source.parent)
-            self.config_sources.append(file)
-            database_data = read_yaml(file)
-            for name, entry in database_data.items():
-                keys(entry, {"path", "version", "manifest"}, f"databases.{name}")
-                if not entry.get("path"):
-                    continue
-                self.databases[name] = {**entry, "path": self._external(entry["path"])}
-                if entry.get("manifest"):
-                    self.databases[name]["manifest"] = self._external(entry["manifest"])
-        self.reuse = None
-        if raw.get("reuse"):
-            self.reuse = load_reuse_record(raw["reuse"], self.source.parent, self.config_sources)
-        self.config = {
+        if not declared:
+            return
+        file = resolve(declared, self.source.parent)
+        self.config_sources.append(file)
+        for name, entry in read_yaml(file).items():
+            keys(entry, {"path", "version", "manifest"}, f"databases.{name}")
+            if not entry.get("path"):
+                continue
+            self.databases[name] = {**entry, "path": self._external(entry["path"])}
+            if entry.get("manifest"):
+                self.databases[name]["manifest"] = self._external(entry["manifest"])
+
+    def _effective(self, project_id: str, assay: str, samples: Path | None, typed_imports: dict) -> dict:
+        """The resolved configuration a run records."""
+        inputs = {**self._inputs, "products": typed_imports} if typed_imports else self._inputs
+        if self._abundance_choice is not None:
+            inputs = {**inputs, "abundance_set": self._abundance_choice}
+        config = {
             "schema_version": 1,
             "project": {"id": project_id, "root": str(self.project)},
-            "assay": raw["assay"],
-            "samples": str(samples_path) if samples_path is not None else None,
+            "assay": assay,
+            "samples": str(samples) if samples is not None else None,
             "run": {"directory": str(self.run)},
-            "inputs": {**self._inputs, "products": typed_imports} if typed_imports else self._inputs,
+            "inputs": inputs,
             "databases": self.databases,
             "modules": self._modules,
         }
-        if self._abundance_choice is not None:
-            self.config["inputs"] = {**self.config["inputs"], "abundance_set": self._abundance_choice}
         if self.reuse is not None:
-            self.config["reuse"] = self.reuse
+            config["reuse"] = self.reuse
+        return config
+
+    def _resolve_needed_inputs(self) -> None:
+        """Resolve every routed product an enabled module needs, which records its files as inputs."""
         requirements = {kind for needs in self._product_needs.values() for kind in needs}
         for kind, spec in self._legacy_products.items():
             if kind not in requirements:
                 continue
             for sample in self.samples if spec["scope"] == "sample" else (None,):
                 self.input_product(kind, sample)
-        run_configuration_hooks(self, guard_descriptions, inherited, "initialize")
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Any:
         if name.startswith("_"):
             raise AttributeError(name)
         return bind_hook(self, name)
 
-    def abundance_source(self):
+    def abundance_source(self) -> tuple[str | None, tuple[Product, ...]]:
         """(source, abundance sets) every consumer of this run reads: the one place that decides.
 
         The source is ``inputs.abundance_set`` when set, else the only available one (an import or a
@@ -552,7 +600,7 @@ class Context:
                 raise ConfigError(str(exc), code=getattr(exc, "code", "CFG006")) from exc
         return self._abundance_source
 
-    def products(self, kind):
+    def products(self, kind: str) -> tuple[Product, ...]:
         """List enabled providers and explicit imports of one declared data type.
 
         For abundance sets, only those of the run's one source (abundance_source)."""
@@ -562,7 +610,7 @@ class Context:
             return self.abundance_source()[1]
         return tuple(product for product in self._products if product.kind == kind)
 
-    def product(self, kind, *, name=None):
+    def product(self, kind: str, *, name: str | None = None) -> Product:
         """Bind one data product; explicit imports take priority over producers.
 
         An abundance set comes from the run's one source; a name outside it is CFG023."""
@@ -584,21 +632,21 @@ class Context:
         self.bound_products[selected.name] = selected
         return selected
 
-    def _external(self, value):
+    def _external(self, value: object) -> str:
         path = resolve(value, self.project)
         if path == self.run or self.run in path.parents:
             raise ConfigError(f"External input cannot be inside this run: {path}", code="CFG010")
         return str(path)
 
-    def enabled(self, name):
+    def enabled(self, name: str) -> bool:
         if name not in self._modules:
             raise ConfigError(f"Unknown module {name}", code="CFG014")
         return self._modules[name]["enabled"]
 
-    def module(self, name):
+    def module(self, name: str) -> dict:
         return copy.deepcopy(self._modules[name]["parameters"])
 
-    def chunk_count(self, module, step):
+    def chunk_count(self, module: str, step: str) -> int:
         """How many chunks ``step`` of ``module`` is split into: ``chunks.STEP`` of its template (default 1,
         operational). 1 means the module's unsplit rule; see ``workflow/scripts/lib/chunks.py``."""
         chunks = self._modules[module]["parameters"].get("chunks")
@@ -613,25 +661,25 @@ class Context:
             )
         return count
 
-    def result(self, module, *parts):
+    def result(self, module: str, *parts: str) -> str:
         return str(self.run.joinpath("results", module, *parts))
 
-    def work(self, module, *parts):
+    def work(self, module: str, *parts: str) -> str:
         return str(self.run.joinpath("work", module, *parts))
 
-    def log(self, module, *parts):
+    def log(self, module: str, *parts: str) -> str:
         return str(self.run.joinpath("logs", module, *parts))
 
-    def script(self, relative):
+    def script(self, relative: str) -> str:
         return str(self.repo / "workflow/scripts" / relative)
 
-    def _require(self, kind, name, path):
+    def _require(self, kind: str, name: str, path: str | Path) -> str:
         item = {"kind": kind, "name": name, "path": str(path)}
         if item not in self.requirements:
             self.requirements.append(item)
         return str(path)
 
-    def env(self, name):
+    def env(self, name: str) -> str:
         # workflow/envs or a module directory's envs/ (control.modules); read once per context.
         if getattr(self, "_environments", None) is None:
             try:
@@ -640,12 +688,12 @@ class Context:
                 raise ConfigError(str(exc), code="ENV004") from exc
         return self._require("environment", name, environment_path(self.repo, name, self._environments))
 
-    def data_path(self, value):
+    def data_path(self, value: object) -> str:
         path = self._external(value)
         self.input_paths.add(Path(path))
         return path
 
-    def db(self, name):
+    def db(self, name: str) -> str:
         # A missing database is collected rather than raised, so the Snakefile can name every one the
         # selected modules need in a single RES001 (missing_database_error) once all modules are read.
         if name not in self.databases:
@@ -654,7 +702,7 @@ class Context:
             return f"<databases.{name}.path is not set>"
         return self._require("database", name, self.databases[name]["path"])
 
-    def missing_database_error(self):
+    def missing_database_error(self) -> ConfigError | None:
         """RES001 naming every database a selected tool asked for, or None."""
         if not self.missing_databases:
             return None
@@ -667,7 +715,7 @@ class Context:
 
     require_db = db
 
-    def reads(self, sample, before=None):
+    def reads(self, sample: str, before: str | None = None) -> tuple[str, ...]:
         for module, spec in self._read_routes:
             if module in self._modules and self.enabled(module) and before not in spec["skip_before"]:
                 return tuple(self.result(module, sample, file) for file in spec["files"])
@@ -678,7 +726,7 @@ class Context:
             )
         return tuple(self.data_path(row[key]) for key in ("read1", "read2"))
 
-    def input_product(self, kind, sample=None):
+    def input_product(self, kind: str, sample: str | None = None) -> Any:
         """Resolve a declared product through the existing native or explicit import routes."""
         route = self._legacy_products.get(kind)
         if route:
@@ -688,23 +736,25 @@ class Context:
                 return getattr(self, route["method"])(sample)
         raise ConfigError(f"Unknown requested product or missing sample for {kind!r}", code="CFG015")
 
-    def needs_native_runtime(self):
+    def needs_native_runtime(self) -> bool:
         layouts = layout(self.repo)
         return any(
             self.enabled(name) and not (name in layouts and layouts[name]["portable"])
             for name in self._modules
         )
 
-    def proteins(self):
+    def proteins(self) -> str:
         path = self._inputs.get("proteins")
         return self.data_path(path) if path else self.work("genes", "proteins.faa")
 
 
-def load_context(source, repo):
+def load_context(source: str | Path, repo: str | Path) -> Context:
     return Context(read_yaml(source), source, repo)
 
 
-def imported_membership_error(members, clusters, id_column="joint_id"):
+def imported_membership_error(
+    members: str | Path, clusters: str | Path, id_column: str = "joint_id"
+) -> str | None:
     """What breaks the vOTU membership rules in imported clusters and their member manifest, or None.
 
     The rules are workflow/scripts/catalogs/membership.py of this release (audit V54), the ones the
@@ -728,19 +778,19 @@ class OtherWildcard(Exception):
 class SampleWildcards:
     """Wildcards for inspection: `sample` (when the rule has one) and nothing else."""
 
-    def __init__(self, sample=None):
+    def __init__(self, sample: str | None = None) -> None:
         self._sample = sample
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> str:
         if name == "sample" and self._sample is not None:
             return self._sample
         raise OtherWildcard(name)
 
-    def __getitem__(self, name):
+    def __getitem__(self, name: str) -> str:
         return self.__getattr__(name)
 
 
-def input_functions(rule):
+def input_functions(rule: Any) -> list[Callable]:
     """The callables among a rule's inputs, including ones wrapped by ancient(), directory() etc."""
     found = []
     for item in rule.input:
@@ -750,19 +800,17 @@ def input_functions(rule):
     return found
 
 
-def stop_reading_modules(problem, inspect_file=None):
+def stop_reading_modules(problem: ConfigError, inspect_file: str | None = None) -> NoReturn:
     """Raise a module file's ConfigError, handing its code to check/plan's inspection file.
 
     Without the inspection record, check reports any Snakemake failure as RUN001.
     """
     if inspect_file:
-        from control.identity import atomic_json
-
         atomic_json(inspect_file, {"error": {"code": problem.code, "message": str(problem)}})
     raise problem
 
 
-def module_file_error(exc, rule_path, repo):
+def module_file_error(exc: Exception, rule_path: str | Path, repo: Path) -> ConfigError | None:
     """The ConfigError for an exception raised while a module file is read, or None to re-raise it.
 
     A module's own parameter check (``raise ValueError`` in its rules.smk) becomes CFG006 naming the file.
@@ -774,7 +822,7 @@ def module_file_error(exc, rule_path, repo):
     return None
 
 
-def database_inputs(ctx, rules):
+def database_inputs(ctx: Context, rules: Iterable[Any]) -> None:
     """Fixed rule inputs inside a configured database directory.
 
     No rule makes them, so they must exist before the run; recording them in ctx.input_paths lets
@@ -793,7 +841,7 @@ def database_inputs(ctx, rules):
                 ctx.input_paths.add(path)
 
 
-def resolve_input_functions(ctx, rules):
+def resolve_input_functions(ctx: Context, rules: Iterable[Any]) -> None:
     """Call every rule's input functions once per sample, as a job would.
 
     Snakemake evaluates input functions only when it builds jobs, so `--list-rules` alone never

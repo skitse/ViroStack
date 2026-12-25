@@ -32,7 +32,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "workflow/scripts"))
-from control.modules import check_module, module_dirs  # noqa: E402
+from control.module_checks import check_module  # noqa: E402
+from control.modules import module_dirs  # noqa: E402
 
 
 def check_reads() -> int:

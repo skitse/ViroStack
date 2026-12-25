@@ -1,5 +1,8 @@
 """Load ordered data from module owners, with the installed records for older releases."""
 
+from __future__ import annotations
+
+from collections.abc import Iterator
 from pathlib import Path
 
 from control.modules import discover
@@ -7,7 +10,7 @@ from control.modules import discover
 REPO = Path(__file__).resolve().parents[3]
 
 
-def _declared(descriptions, field):
+def _declared(descriptions: list[dict], field: str) -> dict[str, tuple[str, dict]] | None:
     records, positions = {}, set()
     configured = False
     for module in descriptions:
@@ -29,7 +32,9 @@ def _declared(descriptions, field):
     return dict(sorted(records.items(), key=lambda item: item[1][1]["order"])) if configured else None
 
 
-def ordered_owner_data(repo, field, *, descriptions=None):
+def ordered_owner_data(
+    repo: str | Path, field: str, *, descriptions: list[dict] | None = None
+) -> dict[str, tuple[str, dict]]:
     """Read one table and fall back only when the older checkout has no declarations."""
     root = Path(repo).resolve()
     registry = root / "workflow/scripts/control/owner_declarations.py"
@@ -41,7 +46,9 @@ def ordered_owner_data(repo, field, *, descriptions=None):
     return {} if values is None else values
 
 
-def ordered_owner_sources(repo, field, relative):
+def ordered_owner_sources(
+    repo: str | Path, field: str, relative: str
+) -> Iterator[tuple[str, dict, Path, Path]]:
     """Resolve ordered declarations and the installed implementation of each."""
     root = Path(repo).resolve() / "modules"
     records = _declared(discover(root.parent), field) or {}

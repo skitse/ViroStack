@@ -24,10 +24,10 @@ from control.config import (
 from control.identity import (
     begin_attempt,
     finish_attempt,
-    scientific_identity,
     reconcile_environments,
     identify_environment,
 )
+from control.run_identity import scientific_identity
 from control.release import verify_release
 from control.snapshot import verify_configuration
 from control.products import record_products, invalidate_products

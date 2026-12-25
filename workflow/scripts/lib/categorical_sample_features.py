@@ -1,7 +1,10 @@
 """Publish per-sample categorical counts with their original label order."""
 
+from __future__ import annotations
+
 import json
 import tempfile
+from collections.abc import Collection, Iterable
 from pathlib import Path
 
 from lib.content_hash import file_sha256
@@ -21,7 +24,15 @@ FEATURES = [
 ]
 
 
-def publish_counts(samples, rows, outdir, *, label, count, inputs):
+def publish_counts(
+    samples: Collection[str],
+    rows: Iterable[dict],
+    outdir: Path,
+    *,
+    label: str,
+    count: str,
+    inputs: Iterable[Path],
+) -> None:
     grouped = {sample: [] for sample in samples}
     if len(grouped) != len(samples):
         raise ValueError("Sample IDs must be distinct")
