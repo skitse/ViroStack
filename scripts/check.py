@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 from collections import namedtuple
+from collections.abc import Iterable
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -192,7 +193,7 @@ def usable_jobs(jobs: str | None) -> str | None:
     return jobs
 
 
-def pytest_step(files=(), jobs: str | None = None) -> list[str]:
+def pytest_step(files: Iterable[str] = (), jobs: str | None = None) -> list[str]:
     return [PY, "-m", "pytest", "-q", *(["-n", jobs] if jobs else []), *files]
 
 
@@ -213,7 +214,7 @@ def run(step: list[str]) -> int:
     return subprocess.call(step, cwd=REPO, env=dict(os.environ))
 
 
-def main(argv=None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

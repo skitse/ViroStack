@@ -17,6 +17,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+FileExists = Callable[[str], bool]
+ReadFile = Callable[[str], str]
 sys.path.insert(0, str(REPO / "workflow/scripts"))
 from control.modules import declared_rule_entries, legacy_rule_entries, rule_declaration_paths  # noqa: E402
 
@@ -26,7 +28,7 @@ def entries(snakefile: str) -> tuple[str, ...]:
     return legacy_rule_entries(snakefile)
 
 
-def ranked_entries(paths, read) -> tuple[str, ...]:
+def ranked_entries(paths: list[str], read: ReadFile) -> tuple[str, ...]:
     names = legacy_rule_entries(read("workflow/Snakefile"), required=False) or declared_rule_entries(
         paths, read
     )
@@ -54,7 +56,7 @@ def commit_declarations(repo: Path, rev: str) -> list[str]:
     ]
 
 
-def rule_text(names: tuple[str, ...], exists: Callable[[str], bool], read: Callable[[str], str]) -> list:
+def rule_text(names: tuple[str, ...], exists: FileExists, read: ReadFile) -> list:
     """(path, text) of each entry in order: ``workflow/rules/NAME.smk`` if it exists, else the module's."""
     found = []
     for name in names:
@@ -71,11 +73,11 @@ def rule_text(names: tuple[str, ...], exists: Callable[[str], bool], read: Calla
     return found
 
 
-def tree(repo: Path):
+def tree(repo: Path) -> tuple[FileExists, ReadFile]:
     return (lambda path: (repo / path).is_file()), (lambda path: (repo / path).read_text())
 
 
-def commit(repo: Path, rev: str):
+def commit(repo: Path, rev: str) -> tuple[FileExists, ReadFile]:
     def exists(path: str) -> bool:
         command = ["git", "-C", str(repo), "cat-file", "-e", f"{rev}:{path}"]
         return subprocess.run(command, capture_output=True).returncode == 0
@@ -93,7 +95,10 @@ def compare(old: list, new: list) -> list[str]:
     before, after = "".join(text for _, text in old), "".join(text for _, text in new)
     if before == after:
         return []
-    offset = next((i for i, (a, b) in enumerate(zip(before, after)) if a != b), min(len(before), len(after)))
+    offset = next(
+        (i for i, (a, b) in enumerate(zip(before, after, strict=False)) if a != b),
+        min(len(before), len(after)),
+    )
     line = before[:offset].count("\n") + 1
     place, position = "", 0
     for path, text in new:
@@ -136,7 +141,9 @@ def without_headers(files: list) -> tuple[list, set[str]]:
 
 
 def moves(old: list, new: list) -> list[str]:
-    return [f"{a} -> {b}" for (a, _), (b, _) in zip(old, new) if a != b and len(old) == len(new)]
+    if len(old) != len(new):
+        return []
+    return [f"{a} -> {b}" for (a, _), (b, _) in zip(old, new, strict=True) if a != b]
 
 
 def main(argv: list[str] | None = None) -> int:

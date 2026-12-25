@@ -66,7 +66,7 @@ def legacy_evidence_records(text: str) -> dict[str, dict[str, str]]:
         if not 2 <= len(row) <= 5:
             raise ValueError(f"{EVIDENCE.name}: {owner} has an invalid evidence row")
         values = [*row[1:], *([""] * (5 - len(row)))]
-        records[owner] = dict(zip(("level", "record", "next_gate", "execution_content"), values))
+        records[owner] = dict(zip(("level", "record", "next_gate", "execution_content"), values, strict=True))
     return records
 
 

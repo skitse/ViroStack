@@ -14,10 +14,12 @@ import re
 import subprocess
 import sys
 import tarfile
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+Difference = tuple[str, str, str | None, str | None]  # product, state, baseline digest, current digest
 
 
 def digest(path: Path) -> str:
@@ -25,7 +27,7 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def document(path: Path, value) -> None:
+def document(path: Path, value: object) -> None:
     with path.open("x", encoding="utf-8") as handle:
         json.dump(value, handle, ensure_ascii=False, sort_keys=True, indent=2)
         handle.write("\n")
@@ -87,7 +89,9 @@ def collect(root: Path, cases: list[dict], *, strict: bool) -> dict[str, str]:
     return hashes
 
 
-def run_case(case, baseline, checkout, output, *, controller=None):
+def run_case(
+    case: dict, baseline: Path, checkout: Path, output: Path, *, controller: Path | None = None
+) -> tuple[str, int]:
     name = case["name"]
     substitutions = {
         "baseline": str(baseline),
@@ -119,7 +123,7 @@ def run_case(case, baseline, checkout, output, *, controller=None):
     return name, completed.returncode
 
 
-def approved_changes(path, expected):
+def approved_changes(path: Path | None, expected: dict[str, str]) -> dict[str, dict]:
     """Read exact, reasoned corrections to existing baseline products."""
     if path is None:
         return {}
@@ -141,7 +145,12 @@ def approved_changes(path, expected):
     return records
 
 
-def differences(expected, actual, allow_new, approved=None):
+def differences(
+    expected: dict[str, str],
+    actual: dict[str, str],
+    allow_new: list[str],
+    approved: dict[str, dict] | None = None,
+) -> list[Difference]:
     approved = approved or {}
     states = []
     for path in sorted(expected.keys() | actual.keys()):
@@ -161,7 +170,7 @@ def differences(expected, actual, allow_new, approved=None):
     return states
 
 
-def write_differences(path, rows, failed):
+def write_differences(path: Path, rows: list[Difference], failed: list[tuple[str, int]]) -> None:
     with path.open("x", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
         writer.writerow(("product", "state", "baseline_sha256", "current_sha256"))
@@ -169,7 +178,28 @@ def write_differences(path, rows, failed):
         writer.writerows((case, f"execution-failed:{status}", "", "") for case, status in failed)
 
 
-def replay_adapters(manifest, frozen_runners, known_cases, selected_cases):
+def resolve_adapter(entry: object, root: Path) -> Path:
+    """The Python file one adapter entry names, when it lies under ``root`` and matches its digest."""
+    if not isinstance(entry, dict) or set(entry) != {"file", "sha256"}:
+        raise ValueError("Each replay adapter needs a Python file and SHA-256")
+    relative = Path(entry["file"])
+    path = (root / relative).resolve()
+    if (
+        relative.is_absolute()
+        or ".." in relative.parts
+        or not path.is_relative_to(root)
+        or path.suffix != ".py"
+        or not path.is_file()
+        or digest(path) != entry["sha256"]
+    ):
+        raise ValueError(f"Replay adapter differs from its declared file and digest: {relative}")
+    return path
+
+
+def replay_adapters(
+    manifest: Path | None, frozen_runners: Iterable[str], known_cases: set[str], selected_cases: set[str]
+) -> tuple[dict[str, dict[str, str]], Path | None, str | None]:
+    """(driver substitutions by case, preparation script, manifest digest) of an adapter manifest."""
     if manifest is None:
         return {}, None, None
     root = manifest.resolve().parent
@@ -179,35 +209,22 @@ def replay_adapters(manifest, frozen_runners, known_cases, selected_cases):
     groups = data.get("cases", {})
     if not isinstance(groups, dict) or set(groups) - set(known_cases):
         raise ValueError("Replay adapter case is unknown")
-
-    def resolve_adapter(entry):
-        if not isinstance(entry, dict) or set(entry) != {"file", "sha256"}:
-            raise ValueError("Each replay adapter needs a Python file and SHA-256")
-        relative = Path(entry["file"])
-        path = (root / relative).resolve()
-        if (
-            relative.is_absolute()
-            or ".." in relative.parts
-            or not path.is_relative_to(root)
-            or path.suffix != ".py"
-            or not path.is_file()
-            or digest(path) != entry["sha256"]
-        ):
-            raise ValueError(f"Replay adapter differs from its declared file and digest: {relative}")
-        return path
-
     substitutions = {}
     for name, mapping in groups.items():
         if name not in selected_cases:
             continue
         if not isinstance(mapping, dict) or set(mapping) - set(frozen_runners):
             raise ValueError(f"{name}: adapter does not replace a frozen replay driver")
-        substitutions[name] = {key: str(resolve_adapter(value)) for key, value in mapping.items()}
-    prepare = resolve_adapter(data["prepare"]) if "prepare" in data else None
+        substitutions[name] = {key: str(resolve_adapter(value, root)) for key, value in mapping.items()}
+    prepare = resolve_adapter(data["prepare"], root) if "prepare" in data else None
     return substitutions, prepare, digest(manifest)
 
 
-def main(argv=None):
+class UsageError(Exception):
+    """A request this script refuses; main reports it the way argparse reports a wrong flag."""
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--baseline",
@@ -243,81 +260,122 @@ def main(argv=None):
     parser.add_argument(
         "--replay-adapters", type=Path, help="Hash-bound adapters for a changed candidate layout"
     )
-    args = parser.parse_args(argv)
+    return parser
+
+
+def controller_of(args: argparse.Namespace) -> Path | None:
     controller = args.controller.absolute() if args.controller else None
     if controller is not None and not (controller.is_file() and os.access(controller, os.X_OK)):
-        parser.error("--controller must name an executable Python interpreter")
-    baseline = args.baseline.resolve()
-    if baseline.is_relative_to(ROOT):
-        parser.error("Keep private baseline data outside the checkout")
-    spec = baseline / "replay.json"
-    cases, runners = case_specs(spec)
-    runner_hashes = {str(path): digest(path) for path in runners}
-    index = baseline / "hashes.json"
-    if args.record:
-        if (
-            args.output
-            or args.allow_new
-            or args.approved_changes
-            or args.case
-            or controller
-            or args.replay_adapters
-        ):
-            parser.error("--record cannot be combined with replay options")
-        document(
-            index,
-            {
-                "revision": resolve_revision(args.revision),
-                "manifest_sha256": digest(spec),
-                "runner_sha256": runner_hashes,
-                "files": collect(baseline, cases, strict=True),
-            },
-        )
-        return 0
-    if args.output is None:
-        parser.error("replay requires --output")
-    expected = json.loads(index.read_text(encoding="utf-8"))
-    if expected["manifest_sha256"] != digest(spec):
-        parser.error("Replay manifest changed since the baseline was indexed")
+        raise UsageError("--controller must name an executable Python interpreter")
+    return controller
+
+
+def record_baseline(
+    args: argparse.Namespace, baseline: Path, cases: list[dict], runner_hashes: dict[str, str]
+) -> None:
+    """`--record`: write hashes.json for the products the baseline already holds."""
+    replay_options = (
+        args.output,
+        args.allow_new,
+        args.approved_changes,
+        args.case,
+        args.controller,
+        args.replay_adapters,
+    )
+    if any(replay_options):
+        raise UsageError("--record cannot be combined with replay options")
+    document(
+        baseline / "hashes.json",
+        {
+            "revision": resolve_revision(args.revision),
+            "manifest_sha256": digest(baseline / "replay.json"),
+            "runner_sha256": runner_hashes,
+            "files": collect(baseline, cases, strict=True),
+        },
+    )
+
+
+def verified_index(baseline: Path, cases: list[dict], runner_hashes: dict[str, str]) -> dict:
+    """The recorded hashes.json, refused when anything it describes has changed since."""
+    expected = json.loads((baseline / "hashes.json").read_text(encoding="utf-8"))
+    if expected["manifest_sha256"] != digest(baseline / "replay.json"):
+        raise UsageError("Replay manifest changed since the baseline was indexed")
     if expected["runner_sha256"] != runner_hashes:
-        parser.error("Replay drivers changed since the baseline was indexed")
+        raise UsageError("Replay drivers changed since the baseline was indexed")
     if expected["files"] != collect(baseline, cases, strict=True):
-        parser.error("Baseline products changed since they were indexed")
-    all_cases = {case["name"] for case in cases}
-    selected_cases = set(args.case) if args.case else all_cases
-    missing = selected_cases - all_cases
-    if missing:
-        parser.error(f"Unknown comparison cases: {sorted(missing)}")
-    omitted = sorted(all_cases - selected_cases)
-    cases = [case for case in cases if case["name"] in selected_cases]
+        raise UsageError("Baseline products changed since they were indexed")
+    return expected
+
+
+def select_cases(cases: list[dict], names: list[str]) -> tuple[list[dict], list[str]]:
+    """(cases to replay, names left out); no name selects every case."""
+    known = {case["name"] for case in cases}
+    selected = set(names) if names else known
+    if selected - known:
+        raise UsageError(f"Unknown comparison cases: {sorted(selected - known)}")
+    return [case for case in cases if case["name"] in selected], sorted(known - selected)
+
+
+def substitute_drivers(cases: list[dict], adapters: dict[str, dict[str, str]]) -> None:
+    """Put each case's adapters in place of the frozen drivers its command names."""
+    for case in cases:
+        mapping = adapters.get(case["name"], {})
+        if mapping.keys() - set(case["argv"]):
+            raise ValueError(f"{case['name']}: adapter does not replace a driver in this case")
+        case["argv"] = [mapping.get(word, word) for word in case["argv"]]
+
+
+def replay_directory(output: Path, baseline: Path) -> Path:
+    output = output.resolve()
+    if output.is_relative_to(ROOT) or output.is_relative_to(baseline):
+        raise UsageError("Write replay outputs outside the checkout and baseline")
+    output.mkdir(parents=True)
+    return output
+
+
+def run_cases(
+    cases: list[dict], baseline: Path, checkout: Path, output: Path, controller: Path | None
+) -> list[tuple[str, int]]:
+    """Replay every case, a few at a time; (case, exit status) of those that failed."""
+    with ThreadPoolExecutor(max_workers=min(4, len(cases))) as pool:
+        outcomes = pool.map(
+            lambda entry: run_case(entry, baseline, checkout, output, controller=controller), cases
+        )
+        return [(case, status) for case, status in outcomes if status]
+
+
+def replay(
+    args: argparse.Namespace,
+    baseline: Path,
+    cases: list[dict],
+    runner_hashes: dict[str, str],
+    controller: Path | None,
+) -> int:
+    """Run the selected cases on a clean checkout of the revision and compare their products."""
+    if args.output is None:
+        raise UsageError("replay requires --output")
+    expected = verified_index(baseline, cases, runner_hashes)
+    known_cases = {case["name"] for case in cases}
+    cases, omitted = select_cases(cases, args.case)
     try:
         adapters, prepare, adapter_hash = replay_adapters(
-            args.replay_adapters, runner_hashes, all_cases, selected_cases
+            args.replay_adapters, runner_hashes, known_cases, known_cases - set(omitted)
         )
         approved = approved_changes(args.approved_changes, expected["files"])
-        for case in cases:
-            mapping = adapters.get(case["name"], {})
-            if mapping.keys() - set(case["argv"]):
-                raise ValueError(f"{case['name']}: adapter does not replace a driver in this case")
-            case["argv"] = [mapping.get(word, word) for word in case["argv"]]
+        substitute_drivers(cases, adapters)
     except (KeyError, OSError, TypeError, ValueError) as exc:
-        parser.error(str(exc))
-
+        raise UsageError(str(exc)) from exc
     expected_files = {
         path: checksum for path, checksum in expected["files"].items() if path.split("/", 1)[0] not in omitted
     }
     approved = {path: change for path, change in approved.items() if path in expected_files}
-    output = args.output.resolve()
-    if output.is_relative_to(ROOT) or output.is_relative_to(baseline):
-        parser.error("Write replay outputs outside the checkout and baseline")
-    output.mkdir(parents=True)
+    output = replay_directory(args.output, baseline)
     checkout = output / "checkout"
     commit = checkout_revision(args.revision, checkout)
     if prepare is not None:
         subprocess.run(
             [str(controller or sys.executable), "-B", str(prepare), "--checkout", str(checkout)], check=True
         )
-
     document(
         output / "revision.json",
         {
@@ -329,13 +387,7 @@ def main(argv=None):
             **({"approved_changes": approved} if approved else {}),
         },
     )
-    failed = []
-    with ThreadPoolExecutor(max_workers=min(4, len(cases))) as pool:
-        for case, status in pool.map(
-            lambda entry: run_case(entry, baseline, checkout, output, controller=controller), cases
-        ):
-            if status:
-                failed.append((case, status))
+    failed = run_cases(cases, baseline, checkout, output, controller)
     rows = differences(expected_files, collect(output, cases, strict=False), args.allow_new, approved)
     write_differences(output / "differences.tsv", rows, failed)
     accepted = sum(state in {"equal", "declared-new", "declared-change"} for _, state, _, _ in rows)
@@ -343,6 +395,24 @@ def main(argv=None):
     if omitted:
         print(f"Omitted cases: {', '.join(omitted)}")
     return int(bool(failed) or accepted != len(rows))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        controller = controller_of(args)
+        baseline = args.baseline.resolve()
+        if baseline.is_relative_to(ROOT):
+            raise UsageError("Keep private baseline data outside the checkout")
+        cases, runners = case_specs(baseline / "replay.json")
+        runner_hashes = {str(path): digest(path) for path in runners}
+        if args.record:
+            record_baseline(args, baseline, cases, runner_hashes)
+            return 0
+        return replay(args, baseline, cases, runner_hashes, controller)
+    except UsageError as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

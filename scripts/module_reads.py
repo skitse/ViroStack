@@ -18,6 +18,7 @@ import json
 import re
 import sys
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -78,7 +79,7 @@ def job_module(job: dict, owners: dict[str, str]) -> str | None:
 class Plan:
     """The jobs of one scenario with their module, and the module that wrote each file."""
 
-    def __init__(self, record: dict, owners: dict[str, str]):
+    def __init__(self, record: dict, owners: dict[str, str]) -> None:
         self.code = record["code"]
         self.jobs = [job for job in record["jobs"] if job["rule"] != "all"]
         self.modules = [job_module(job, owners) for job in self.jobs]
@@ -143,25 +144,31 @@ def read_rule_files(graph: Graph) -> None:
                 graph.settings[name][other].add(path.relative_to(REPO).as_posix())
 
 
+def add_job_reads(graph: Graph, plan: Plan, index: int, module: str) -> None:
+    """Results of other modules one job reads, and those its command names without declaring them."""
+    job = plan.jobs[index]
+    reads = plan.reads(index)
+    for other, path in reads:
+        if other != module:
+            graph.reads[module][other].add(SAMPLE.sub("{sample}", path[len(RUN) :]))
+    known = {other for other, _ in reads} | {module, None}
+    for path in RUN_PATH.findall(job.get("command", "")):
+        writer = plan.written_by(path)
+        if writer is not None and plan.modules[writer] not in known:
+            graph.unlisted.add((job["rule"], module, path[len(RUN) :]))
+
+
 def derive(records: list[dict]) -> Graph:
     graph, owners, closures, shared = Graph(), rule_owners(), {}, shared_settings()
     for record in records:
         if record["status"] != "ok":
             continue
         plan = Plan(record, owners)
-        for index, (job, module) in enumerate(zip(plan.jobs, plan.modules)):
+        for index, (job, module) in enumerate(zip(plan.jobs, plan.modules, strict=True)):
             if module is None:
                 continue
             graph.planned.add(module)
-            reads = plan.reads(index)
-            for other, path in reads:
-                if other != module:
-                    graph.reads[module][other].add(SAMPLE.sub("{sample}", path[len(RUN) :]))
-            known = {other for other, _ in reads} | {module, None}
-            for path in RUN_PATH.findall(job.get("command", "")):
-                writer = plan.written_by(path)
-                if writer is not None and plan.modules[writer] not in known:
-                    graph.unlisted.add((job["rule"], module, path[len(RUN) :]))
+            add_job_reads(graph, plan, index, module)
             for path in used_files(job, plan.code, closures):
                 parts = path.split("/")
                 if parts[0] == "modules" and parts[1] != module:
@@ -376,7 +383,7 @@ def impact(graph: Graph, changed: list[str]) -> dict:
 
 
 def impact_text(found: dict) -> str:
-    def names(items) -> str:
+    def names(items: Iterable[str]) -> str:
         return ", ".join(items) or "none"
 
     direct = [item["module"] for item in found["downstream"] if item["direct"]]

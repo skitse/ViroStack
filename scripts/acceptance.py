@@ -26,8 +26,10 @@ import csv
 import json
 import re
 import sys
+from collections.abc import Callable
 from functools import cache
 from pathlib import Path
+from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "workflow/scripts"))
@@ -56,21 +58,21 @@ SCHEMA = "virostack.acceptance/1"
 
 
 @cache
-def _input_api(name):
+def _input_api(name: str) -> ModuleType:
     return load_api(ROOT, name)
 
 
-def fasta_ids(path):
+def fasta_ids(path: str | Path) -> list[str]:
     return _input_api("catalog_acceptance_inputs").fasta_ids(path)
 
 
-def inside(run, path):
+def inside(run: Path, path: str | Path) -> bool:
     path = Path(path).resolve()
     return path == run or run in path.parents
 
 
 class Run:
-    def __init__(self, run):
+    def __init__(self, run: str | Path) -> None:
         self.run = Path(run).resolve()
         attempts = list_attempts(self.run, inspect_guard(self.run))
         self.attempt = attempts[-1] if attempts else None
@@ -82,30 +84,30 @@ class Run:
         self.products = read_json(self.run / "provenance/products.json") or {}
         self.results = self.run / "results"
 
-    def enabled(self, name):
+    def enabled(self, name: str) -> bool:
         return name in self.modules
 
-    def abundance(self, metric):
+    def abundance(self, metric: str) -> tuple[str, Path]:
         return _input_api("abundance_acceptance_inputs").abundance(self, metric)
 
-    def has_abundance(self):
+    def has_abundance(self) -> bool:
         """The run computed its abundance set or reused one from another run (`extend --from-run`)."""
         return _input_api("abundance_acceptance_inputs").has_abundance(self)
 
-    def catalog_path(self):
+    def catalog_path(self) -> Path | None:
         return _input_api("catalog_acceptance_inputs").catalog_path(self)
 
-    def catalog(self):
+    def catalog(self) -> tuple[list[str] | None, str | None]:
         return _input_api("catalog_acceptance_inputs").catalog(self)
 
-    def samples(self):
+    def samples(self) -> list[str]:
         try:
             return sorted(recorded_samples(self.effective))
         except (OSError, KeyError, csv.Error):
             return []
 
 
-def check_module_states(run):
+def check_module_states(run: Run) -> list[dict]:
     if not run.modules:
         return [result("module_status", "run", SKIP, "no enabled modules recorded for this run")]
     state = (run.attempt or {}).get("state")
@@ -132,7 +134,7 @@ def check_module_states(run):
     return out
 
 
-def check_external_inputs(run):
+def check_external_inputs(run: Run) -> list[dict]:
     name = "external_inputs_match_recorded_sha256"
     out = []
     reuse = run.effective.get("reuse")
@@ -163,19 +165,19 @@ def check_external_inputs(run):
 
 
 @cache
-def _ordered_checks():
+def _ordered_checks() -> tuple[list[Callable], dict[str, object]]:
     # Every historical check must still run, including SKIP rows for disabled modules.
     return load_checks(
         ROOT, ((0, check_module_states), (60, check_external_inputs)), required_positions=range(0, 101, 10)
     )
 
 
-def _native_evidence():
+def _native_evidence() -> dict[str, Callable]:
     """Completion evidence declared by modules for a run whose module wrote no standard status."""
     return _ordered_checks()[1]["NATIVE_EVIDENCE"]
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> object:
     if name.startswith("_"):
         raise AttributeError(name)
     checks, exports = _ordered_checks()
@@ -186,7 +188,7 @@ def __getattr__(name):
     raise AttributeError(name)
 
 
-def tool_versions(run, module):
+def tool_versions(run: Run, module: str) -> list[str]:
     """["tool 1.2.9", ...] for the tools the module ran, from the run's environment records."""
     environments = run.identity.get("environments") or {}
     versions = {}
@@ -206,7 +208,7 @@ def tool_versions(run, module):
     return [f"{tool} {versions.get(tool.lower()) or '(version not recorded)'}" for tool in tools]
 
 
-def benchmarks(run, module):
+def benchmarks(run: Run, module: str) -> list[tuple[str, int, float, float]]:
     """[(rule file, jobs, total seconds, max RSS MB)] from RUN/logs/MODULE/**/*.benchmark.tsv."""
     grouped = {}
     for path in sorted((run.run / "logs" / module).rglob("*.benchmark.tsv")):
@@ -222,7 +224,7 @@ def benchmarks(run, module):
     return [(name, *values) for name, values in sorted(grouped.items())]
 
 
-def result_counts(run, module):
+def result_counts(run: Run, module: str) -> tuple[int, list[tuple[str, int]]]:
     directory = run.results / module
     prefix = f"results/{module}/"
     recorded = sum(1 for key in run.products.get("files") or {} if key.startswith(prefix))
@@ -233,7 +235,7 @@ def result_counts(run, module):
     return recorded, tables
 
 
-def evidence_draft(run):
+def evidence_draft(run: Run) -> dict:
     catalog, _ = run.catalog()
     databases = run.identity.get("databases") or {}
     draft = {}
@@ -263,7 +265,7 @@ def evidence_draft(run):
     }
 
 
-def build_report(run_dir):
+def build_report(run_dir: str | Path) -> dict:
     run = Run(run_dir)
     registered = globals()["CHECKS"] if "CHECKS" in globals() else _ordered_checks()[0]
     checks = [item for check in registered for item in check(run)]
@@ -280,7 +282,7 @@ def build_report(run_dir):
     }
 
 
-def evidence_row(report, module):
+def evidence_row(report: dict, module: str) -> str | None:
     """One DRAFT row for the "By module" table of docs/development/evidence.md, or None."""
     draft = report["evidence_draft"]
     item = draft["modules"].get(module)
@@ -299,22 +301,9 @@ def evidence_row(report, module):
     return "| " + " | ".join(str(cell).replace("|", "/") for cell in cells) + " |"
 
 
-def render(report):
-    counts = report["summary"]
-    lines = [
-        f"# Acceptance report: {Path(report['run']).name}",
-        "",
-        f"Run: `{report['run']}`  ",
-        f"Latest attempt: {report['attempt']} ({report['attempt_state']})  ",
-        f"Checks: {counts[PASS]} PASS, {counts[FAIL]} FAIL, {counts[SKIP]} SKIP",
-        "",
-        "These checks test invariants of the result tables. PASS is not scientific acceptance.",
-        "",
-        "## Checks",
-        "",
-        "| Result | Module | Check | Detail |",
-        "|---|---|---|---|",
-    ]
+def check_lines(report: dict) -> list[str]:
+    """The table of every check, then the rows that made a check fail."""
+    lines = ["## Checks", "", "| Result | Module | Check | Detail |", "|---|---|---|---|"]
     for item in report["checks"]:
         detail = item["detail"].replace("|", "\\|")
         lines.append(f"| {item['state']} | {item['module']} | {item['check']} | {detail} |")
@@ -327,8 +316,37 @@ def render(report):
             lines += [f"  - {example}" for example in item["examples"]]
             if more > 0:
                 lines.append(f"  - ... and {more} more")
-    draft = report["evidence_draft"]
-    lines += [
+    return lines
+
+
+def module_draft_lines(module: str, item: dict) -> list[str]:
+    """The evidence draft of one module."""
+    votus = "unknown" if item["votus"] is None else item["votus"]
+    lines = [
+        "",
+        f"### {module} (DRAFT)",
+        "",
+        f"- status: {item['status']}",
+        f"- tool versions: {', '.join(item['tools']) or '(none listed for this module)'}",
+        f"- input size: {item['samples']} samples, {votus} catalog vOTUs",
+        f"- result: {item['recorded_files']} files in the products receipt"
+        + "".join(f"; {t['file']} {t['rows']} rows" for t in item["tables"]),
+    ]
+    if item["benchmarks"]:
+        lines.append("- runtime per rule (benchmark files):")
+        lines += [
+            f"  - {b['rule']}: {b['jobs']} job(s), {b['seconds']} s total, max RSS {b['max_rss_mb']} MB"
+            for b in item["benchmarks"]
+        ]
+    else:
+        lines.append("- runtime per rule: no benchmark files under logs/" + module)
+    lines.append("- remaining limits: ... (to be written by the person who reviewed the results)")
+    return lines
+
+
+def draft_lines(draft: dict) -> list[str]:
+    """The evidence draft: run identity, release, databases, then each module."""
+    lines = [
         "",
         "## Evidence draft (DRAFT, not a verification record)",
         "",
@@ -347,30 +365,28 @@ def render(report):
     else:
         lines.append("- databases: none recorded by the run")
     for module, item in draft["modules"].items():
-        votus = "unknown" if item["votus"] is None else item["votus"]
-        lines += [
-            "",
-            f"### {module} (DRAFT)",
-            "",
-            f"- status: {item['status']}",
-            f"- tool versions: {', '.join(item['tools']) or '(none listed for this module)'}",
-            f"- input size: {item['samples']} samples, {votus} catalog vOTUs",
-            f"- result: {item['recorded_files']} files in the products receipt"
-            + "".join(f"; {t['file']} {t['rows']} rows" for t in item["tables"]),
-        ]
-        if item["benchmarks"]:
-            lines.append("- runtime per rule (benchmark files):")
-            lines += [
-                f"  - {b['rule']}: {b['jobs']} job(s), {b['seconds']} s total, max RSS {b['max_rss_mb']} MB"
-                for b in item["benchmarks"]
-            ]
-        else:
-            lines.append("- runtime per rule: no benchmark files under logs/" + module)
-        lines.append("- remaining limits: ... (to be written by the person who reviewed the results)")
+        lines += module_draft_lines(module, item)
+    return lines
+
+
+def render(report: dict) -> str:
+    counts = report["summary"]
+    lines = [
+        f"# Acceptance report: {Path(report['run']).name}",
+        "",
+        f"Run: `{report['run']}`  ",
+        f"Latest attempt: {report['attempt']} ({report['attempt_state']})  ",
+        f"Checks: {counts[PASS]} PASS, {counts[FAIL]} FAIL, {counts[SKIP]} SKIP",
+        "",
+        "These checks test invariants of the result tables. PASS is not scientific acceptance.",
+        "",
+        *check_lines(report),
+        *draft_lines(report["evidence_draft"]),
+    ]
     return "\n".join(lines) + "\n"
 
 
-def render_stage(record, path, written):
+def render_stage(record: dict, path: Path, written: bool) -> str:
     lines = [
         f"Stage {record['stage']} (with {', '.join(record['stages'][:-1]) or 'no earlier stage'}): complete",
         f"Latest attempt: {record['attempt']['attempt']} ({record['attempt']['state']})",
@@ -392,7 +408,7 @@ def render_stage(record, path, written):
 SCOPE_NOTE = "This records workflow completeness, not scientific acceptance of the results."
 
 
-def stage_main(run, args):
+def stage_main(run: Path, args: argparse.Namespace) -> int:
     """--stage: check the stage, then write its record unless --dry-run (exit 0, 1 incomplete, 2 refused)."""
     try:
         path, record = accept_stage(run, args.stage, note=args.note, write=not args.dry_run)
@@ -407,7 +423,7 @@ def stage_main(run, args):
     return 0
 
 
-def main(argv=None):
+def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
         "--run", required=True, type=Path, help="run directory (only read, except the --stage record)"
@@ -435,11 +451,15 @@ def main(argv=None):
         parser.error("--note and --dry-run go with --stage")
     if args.stage is not None and (args.output or args.evidence_row):
         parser.error("--stage does not take --output or --evidence-row")
-    run = args.run.resolve()
+    return args
+
+
+def refused(run: Path, args: argparse.Namespace) -> bool:
+    """True, with the reason on stderr, when RUN is no run or a report would be written into it."""
     if args.stage is None and not (run / "provenance").is_dir():
         print(f"ERROR IDN001: Not a run directory: {run}", file=sys.stderr)
         print("NEXT: pass the run.directory of a run", file=sys.stderr)
-        return 2
+        return True
     for target in (args.output, args.json):
         if target is not None and inside(run, target):
             print(
@@ -448,9 +468,12 @@ def main(argv=None):
                 "NEXT: choose a path outside RUN",
                 file=sys.stderr,
             )
-            return 2
-    if args.stage is not None:
-        return stage_main(run, args)
+            return True
+    return False
+
+
+def report_main(run: Path, args: argparse.Namespace) -> int:
+    """The report, or with --evidence-row one row of it (exit 0, 1 a check failed, 2 refused)."""
     report = build_report(run)
     if args.evidence_row:
         row = evidence_row(report, args.evidence_row)
@@ -468,6 +491,14 @@ def main(argv=None):
     if args.json:
         args.json.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return 1 if report["summary"][FAIL] else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_arguments(argv)
+    run = args.run.resolve()
+    if refused(run, args):
+        return 2
+    return stage_main(run, args) if args.stage is not None else report_main(run, args)
 
 
 if __name__ == "__main__":

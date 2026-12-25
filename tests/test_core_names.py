@@ -15,7 +15,14 @@ CORE_FILES = ("workflow/Snakefile", "workflow/rules/common.smk")
 CODE_SUFFIXES = {".py", ".smk", ".sh", ".yaml", ".yml", ".json"}
 # Only scenario definitions are test fixtures, although the runner is in scripts/.
 PLAN_FIXTURE = "scripts/plan_fingerprint.py"
-SCENARIO_DECLARATIONS = {"ALONE_PARAMETERS", "scenarios", "recipe_scenarios"}
+SCENARIO_DECLARATIONS = {
+    "ALONE_PARAMETERS",
+    "alone_scenarios",
+    "combination_scenarios",
+    "verified_scenarios",
+    "recipe_scenarios",
+    "scenarios",
+}
 
 
 def source_files(root):

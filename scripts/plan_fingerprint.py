@@ -46,6 +46,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -145,14 +146,20 @@ def wiring_without_inputs() -> tuple[str, ...]:
     return tuple(yaml.safe_load(WIRING.read_text())["without_inputs"])
 
 
-def scenarios() -> dict[str, dict]:
-    """Scenario name -> {module: {"enabled": True, "parameters": {...}}}."""
-    result: dict[str, dict] = {}
+def alone_scenarios() -> dict[str, dict]:
+    """Each module enabled by itself, with the parameters it needs to produce a plan."""
+    result = {}
     for name in MODULES:
         block = {"enabled": True}
         if name in ALONE_PARAMETERS:
             block["parameters"] = ALONE_PARAMETERS[name]
         result[f"alone/{name}"] = {name: block}
+    return result
+
+
+def combination_scenarios() -> dict[str, dict]:
+    """Modules that read each other's products, up to every module at once."""
+    result: dict[str, dict] = {}
     core = {
         name: {"enabled": True}
         for name in [
@@ -193,24 +200,34 @@ def scenarios() -> dict[str, dict]:
         "mag_binning": {"enabled": True, "parameters": {"refinem_audit": True}},
         "mag_quality": {"enabled": True},
     }
-    # The configuration of the real-tool record in docs/development/evidence.md: of the three callers,
-    # only DeepVirFinder has run on data.
-    result["verified/viral_detection_dvf"] = {
-        "viral_detection": {"enabled": True, "parameters": {"tools": {"deepvirfinder": True}}}
+    return result
+
+
+def verified_scenarios() -> dict[str, dict]:
+    """The configurations that records in docs/development/evidence.md describe."""
+    return {
+        # Of the three callers, only DeepVirFinder has run on data.
+        "verified/viral_detection_dvf": {
+            "viral_detection": {"enabled": True, "parameters": {"tools": {"deepvirfinder": True}}}
+        },
+        # HPC end-to-end run 86599 (commit f01a6ed): module selection and non-default settings from that
+        # run's recorded methods (hpc_evidence/e2e-86599/methods/methods.md of the migration work folder);
+        # file settings point at fixture stand-ins (host reference, the external CheckV ANI scripts it used).
+        "verified/e2e_86599": {
+            "qc": {"enabled": True},
+            "host_filter": {"enabled": True, "parameters": {"reference": "contigs.fa"}},
+            "assembly": {"enabled": True},
+            "viral_detection": {"enabled": True, "parameters": {"tools": {"deepvirfinder": True}}},
+            "viral_quality": {"enabled": True},
+            "viral_catalog": {"enabled": True, "parameters": ALONE_PARAMETERS["viral_catalog"]},
+            "viral_abundance": {"enabled": True},
+        },
     }
-    # HPC end-to-end run 86599 (commit f01a6ed): module selection and non-default settings from that run's
-    # recorded methods (hpc_evidence/e2e-86599/methods/methods.md of the migration work folder); file
-    # settings point at fixture stand-ins (host reference, the external CheckV ANI scripts it used).
-    result["verified/e2e_86599"] = {
-        "qc": {"enabled": True},
-        "host_filter": {"enabled": True, "parameters": {"reference": "contigs.fa"}},
-        "assembly": {"enabled": True},
-        "viral_detection": {"enabled": True, "parameters": {"tools": {"deepvirfinder": True}}},
-        "viral_quality": {"enabled": True},
-        "viral_catalog": {"enabled": True, "parameters": ALONE_PARAMETERS["viral_catalog"]},
-        "viral_abundance": {"enabled": True},
-    }
-    result.update(recipe_scenarios())
+
+
+def scenarios() -> dict[str, dict]:
+    """Scenario name -> {module: {"enabled": True, "parameters": {...}}}."""
+    result = {**alone_scenarios(), **combination_scenarios(), **verified_scenarios(), **recipe_scenarios()}
     mock15 = REPO / "examples/mock15/template/configs/mock15/config.yaml"
     if mock15.is_file():  # absent in partial copies of the checkout made by tests
         result["paper/mock15"] = paper_modules(mock15)
@@ -242,7 +259,7 @@ def recipe_scenarios() -> dict[str, dict]:
 # ---------------------------------------------------------------- fixture
 
 
-def fixture_inputs(root, modules):
+def fixture_inputs(root: Path, modules: dict[str, dict]) -> tuple[dict[str, dict], dict[str, dict]]:
     """Materialize the saved table fixtures without passing setup keys to the workflow."""
     sections = {name: dict(block) for name, block in modules.items()}
     products = {}
@@ -290,12 +307,8 @@ def fixture_inputs(root, modules):
     return sections, products
 
 
-def make_project(root: Path, modules: dict, without_inputs: tuple[str, ...] = ()) -> Path:
-    """A small project with every kind of input the structural tests use; nothing is executed.
-
-    ``without_inputs`` names the project inputs to leave out, so that a module's product is read."""
-    fixture = json.loads((REPO / "tests/fixtures/plan-inputs.json").read_text())
-    root.mkdir(parents=True, exist_ok=True)
+def write_input_files(root: Path, fixture: dict) -> None:
+    """The small sequence files and tables that the fixture's project inputs and parameters name."""
     # Two samples, so rules that combine samples (matrices, catalogs, summaries) see more than one.
     (root / "samples.tsv").write_text(
         "sample\tread1\tread2\tcontigs\tviral_candidates\n"
@@ -328,6 +341,10 @@ def make_project(root: Path, modules: dict, without_inputs: tuple[str, ...] = ()
     (root / "quality.tsv").write_text(
         "mag_id\tcompleteness\tcontamination\tselected\thq_marker_candidate\tgenome_sha256\n"
     )
+
+
+def write_databases(root: Path, fixture: dict) -> None:
+    """databases.yaml with every registered resource pointing at one stub directory."""
     from databases.manage import load_registry  # with the recipes of module directories
 
     registry = load_registry(REPO / "resources/databases/registry.yaml")
@@ -349,6 +366,16 @@ def make_project(root: Path, modules: dict, without_inputs: tuple[str, ...] = ()
             }
         )
     )
+
+
+def make_project(root: Path, modules: dict, without_inputs: tuple[str, ...] = ()) -> Path:
+    """A small project with every kind of input the structural tests use; nothing is executed.
+
+    ``without_inputs`` names the project inputs to leave out, so that a module's product is read."""
+    fixture = json.loads((REPO / "tests/fixtures/plan-inputs.json").read_text())
+    root.mkdir(parents=True, exist_ok=True)
+    write_input_files(root, fixture)
+    write_databases(root, fixture)
     modules, products = fixture_inputs(root, modules)
     inputs = {key: value for key, value in fixture["project_inputs"].items() if key not in without_inputs}
     if products:
@@ -417,7 +444,7 @@ INTERPRETER = re.compile(r"'?(?<![\w/<])/[^\s'\"]*/bin/python[\d.]*'?")
 QUOTED_PLACEHOLDER = re.compile(r"'(<(?:REPO|PROJECT)>[^']*)'")
 
 
-def normaliser(project: Path):
+def normaliser(project: Path) -> Callable[[str], str]:
     pairs = [(form, "<PROJECT>") for form in path_forms(project)] + [
         (form, "<REPO>") for form in path_forms(REPO)
     ]
@@ -463,48 +490,45 @@ def parse_resources(value: str) -> dict[str, str]:
     return result
 
 
-def parse_jobs(stdout: str, normalise) -> list[dict]:
+def set_field(job: dict, key: str, value: str) -> None:
+    """Store one ``    key: value`` line of a job block in its canonical form."""
+    if key in DROPPED:
+        return
+    if key in LISTED:
+        job[key] = split_list(value)
+    elif key == "wildcards":
+        job["wildcards"] = dict(sorted(item.split("=", 1) for item in value.split(", ") if "=" in item))
+    elif key == "resources":
+        job["resources"] = parse_resources(value)
+    else:
+        job[key] = value
+
+
+def parse_jobs(stdout: str, normalise: Callable[[str], str]) -> list[dict]:
     """Jobs of a Snakemake dry run in canonical form, sorted."""
     jobs: list[dict] = []
-    current: dict | None = None
-    command: list[str] | None = None
+    command: list[str] | None = None  # the shell command being read, one entry per line
     for raw in stdout.splitlines():
         line = normalise(raw)
         match = RULE_HEADER.match(line)
         if match:
-            current = {"rule": match.group(1), "wildcards": {}, "resources": {}}
-            jobs.append(current)
+            jobs.append({"rule": match.group(1), "wildcards": {}, "resources": {}})
             command = None
             continue
-        if current is None:
+        if not jobs:
             continue
         if line.startswith("Shell command:"):
             text = line[len("Shell command:") :].strip()
             if text != "None":
-                command = [text]
-                current["command"] = command
+                command = jobs[-1]["command"] = [text]
             continue
-        if command is not None:
-            if line.strip() and not ends_command(line):
-                command.append(line)
-                continue
-            command = None
+        if command is not None and line.strip() and not ends_command(line):
+            command.append(line)
+            continue
+        command = None
         field = FIELD.match(line)
-        if not field:
-            continue
-        key, value = field.groups()
-        if key in DROPPED:
-            continue
-        if key in LISTED:
-            current[key] = split_list(value)
-        elif key == "wildcards":
-            current["wildcards"] = dict(
-                sorted(item.split("=", 1) for item in value.split(", ") if "=" in item)
-            )
-        elif key == "resources":
-            current["resources"] = parse_resources(value)
-        else:
-            current[key] = value
+        if field:
+            set_field(jobs[-1], *field.groups())
     for job in jobs:
         if "command" in job:
             job["command"] = "\n".join(job["command"])
@@ -674,6 +698,43 @@ def module_rules() -> dict[str, set[str]]:
     return _MODULE_RULES
 
 
+def module_jobs(record: dict, module: str) -> list[dict]:
+    """The jobs of the module's own rules in a scenario that planned."""
+    if record.get("status") != "ok":
+        raise ValueError(f"{record.get('scenario')}: the plan failed: {record.get('error')}")
+    rules = module_rules().get(module)
+    if rules is None:
+        raise ValueError(f"unknown module {module}")
+    jobs = [job for job in record["jobs"] if job["rule"] in rules]
+    if not jobs:
+        raise ValueError(f"{module} has no jobs in scenario {record['scenario']}")
+    return jobs
+
+
+def module_code(record: dict, module: str, jobs: list[dict]) -> tuple[set[str], set[str]]:
+    """(files the jobs name, those plus the helpers they import), all in the record's code."""
+    code = record["code"]
+    named: set[str] = set()
+    for job in jobs:
+        for text in (job.get("command", ""), *job.get("input", [])):
+            named.update(path for path in REPO_PATH.findall(text) if path in code)
+    helpers = module_map.repo_helper_closure(local_scripts(named))
+    for path in helpers:
+        if path not in code:
+            raise ValueError(f"{record['scenario']}: helper {path} of {module} is not in the record")
+    return named, named | helpers
+
+
+def environment_id(environments: dict[str, str], name: str) -> str:
+    """An environment by the hashes of its files, so one that moves keeps its identity."""
+    if name.startswith("<"):
+        return name
+    parts = environment_files(environments, name)
+    if ".yaml" not in parts:
+        return f"<missing {name}>"
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+
+
 def module_content(record: dict, module: str) -> dict:
     """What one module executes in one scenario record, in two forms.
 
@@ -684,63 +745,30 @@ def module_content(record: dict, module: str) -> dict:
     names, for explaining a difference. Resources, inputs and outputs are left out (they are in the
     full fingerprint); input paths a command uses appear in its command text.
     """
-    if record.get("status") != "ok":
-        raise ValueError(f"{record.get('scenario')}: the plan failed: {record.get('error')}")
-    rules = module_rules().get(module)
-    if rules is None:
-        raise ValueError(f"unknown module {module}")
-    jobs = [job for job in record["jobs"] if job["rule"] in rules]
-    if not jobs:
-        raise ValueError(f"{module} has no jobs in scenario {record['scenario']}")
-    code = record["code"]
-    named: set[str] = set()
-    for job in jobs:
-        for text in (job.get("command", ""), *job.get("input", [])):
-            named.update(path for path in REPO_PATH.findall(text) if path in code)
-    files = set(named)
-    for path in module_map.repo_helper_closure(local_scripts(named)):
-        if path not in code:
-            raise ValueError(f"{record['scenario']}: helper {path} of {module} is not in the record")
-        files.add(path)
-
-    def environment(name: str) -> dict[str, str]:
-        # Found by file name, not directory, so an environment that moves keeps its identity.
-        return environment_files(record["environments"], name)
-
-    def environment_id(name: str) -> str:
-        if name.startswith("<"):
-            return name
-        parts = environment(name)
-        if ".yaml" not in parts:
-            return f"<missing {name}>"
-        return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+    jobs = module_jobs(record, module)
+    code, environments = record["code"], record["environments"]
+    named, files = module_code(record, module, jobs)
 
     def by_content(match: re.Match) -> str:
         path = match.group(1)
         return f"<FILE {code[path]}>" if path in named else match.group(0)
 
-    canonical_jobs, listed_jobs, environments = [], [], set()
+    canonical_jobs, listed_jobs = [], []
     for job in jobs:
         names = job.get("environments", [])
-        environments.update(name for name in names if not name.startswith("<"))
+        command = job.get("command", "")
+        shared = {"rule": job["rule"], "wildcards": job["wildcards"]}
         canonical_jobs.append(
             {
-                "rule": job["rule"],
-                "wildcards": job["wildcards"],
-                "command": REPO_PATH.sub(by_content, job.get("command", "")),
-                "environments": sorted(environment_id(name) for name in names),
+                **shared,
+                "command": REPO_PATH.sub(by_content, command),
+                "environments": sorted(environment_id(environments, name) for name in names),
             }
         )
-        listed_jobs.append(
-            {
-                "rule": job["rule"],
-                "wildcards": job["wildcards"],
-                "command": job.get("command", ""),
-                "environments": names,
-            }
-        )
+        listed_jobs.append({**shared, "command": command, "environments": names})
     canonical_jobs.sort(key=lambda job: json.dumps(job, sort_keys=True))
     listed_jobs.sort(key=lambda job: json.dumps([job["rule"], job["wildcards"]], sort_keys=True))
+    used = {name for job in jobs for name in job.get("environments", []) if not name.startswith("<")}
     return {
         "canonical": {
             "format": DIGEST_FORMAT,
@@ -753,7 +781,7 @@ def module_content(record: dict, module: str) -> dict:
             "module": module,
             "jobs": listed_jobs,
             "code": {path: code[path] for path in sorted(files)},
-            "environments": {name: environment(name) for name in sorted(environments)},
+            "environments": {name: environment_files(environments, name) for name in sorted(used)},
         },
     }
 
@@ -781,31 +809,34 @@ def module_digest(record: dict, module: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:DIGEST_LENGTH]
 
 
+def job_set_difference(old_jobs: dict[str, dict], new_jobs: dict[str, dict]) -> list[str]:
+    return [
+        *("job removed: " + key for key in sorted(old_jobs.keys() - new_jobs.keys())),
+        *("job added: " + key for key in sorted(new_jobs.keys() - old_jobs.keys())),
+    ]
+
+
+def file_difference(old: dict[str, object], new: dict[str, object], label: str) -> list[str]:
+    """One line per file (or environment) that only one side has, or whose content differs."""
+    lines = []
+    for name in sorted(set(old) | set(new)):
+        if old.get(name) != new.get(name):
+            state = "added" if name not in old else "removed" if name not in new else "content changed"
+            lines.append(f"{label} {state}: {name}")
+    return lines
+
+
 def describe_content_difference(old: dict, new: dict) -> list[str]:
     """What differs between two ``listing`` forms of module_content (old -> new)."""
-    lines = []
     old_jobs = {json.dumps([j["rule"], j["wildcards"]], sort_keys=True): j for j in old["jobs"]}
     new_jobs = {json.dumps([j["rule"], j["wildcards"]], sort_keys=True): j for j in new["jobs"]}
-    for key in sorted(old_jobs.keys() - new_jobs.keys()):
-        lines.append("job removed: " + key)
-    for key in sorted(new_jobs.keys() - old_jobs.keys()):
-        lines.append("job added: " + key)
+    lines = job_set_difference(old_jobs, new_jobs)
     for key in sorted(old_jobs.keys() & new_jobs.keys()):
         for field in ("command", "environments"):
             if old_jobs[key][field] != new_jobs[key][field]:
                 lines.append(f"job {field} changed: {key}")
-    for section in ("code", "environments"):
-        for name in sorted(set(old[section]) | set(new[section])):
-            if old[section].get(name) != new[section].get(name):
-                state = (
-                    "added"
-                    if name not in old[section]
-                    else "removed"
-                    if name not in new[section]
-                    else "content changed"
-                )
-                lines.append(f"{'code file' if section == 'code' else 'environment'} {state}: {name}")
-    return lines
+    lines += file_difference(old["code"], new["code"], "code file")
+    return lines + file_difference(old["environments"], new["environments"], "environment")
 
 
 # ---------------------------------------------------------------- baseline and comparison
@@ -834,44 +865,23 @@ def job_key(job: dict) -> str:
 
 
 def describe_difference(old: dict, new: dict) -> list[str]:
-    lines = []
     if old["status"] != new["status"]:
         return [f"status {old['status']} -> {new['status']}: {new.get('error', old.get('error', ''))}"]
     if old["status"] == "error":
-        return (
-            [f"error text changed: {old['error']!r} -> {new['error']!r}"]
-            if old["error"] != new["error"]
-            else []
-        )
+        same = old["error"] == new["error"]
+        return [] if same else [f"error text changed: {old['error']!r} -> {new['error']!r}"]
     old_jobs = {job_key(j): j for j in old["jobs"]}
     new_jobs = {job_key(j): j for j in new["jobs"]}
-    for key in sorted(old_jobs.keys() - new_jobs.keys()):
-        lines.append("job removed: " + key)
-    for key in sorted(new_jobs.keys() - old_jobs.keys()):
-        lines.append("job added: " + key)
+    lines = job_set_difference(old_jobs, new_jobs)
     for key in sorted(old_jobs.keys() & new_jobs.keys()):
-        if old_jobs[key] != new_jobs[key]:
-            changed = [
-                f
-                for f in sorted(set(old_jobs[key]) | set(new_jobs[key]))
-                if old_jobs[key].get(f) != new_jobs[key].get(f)
-            ]
+        before, after = old_jobs[key], new_jobs[key]
+        changed = [f for f in sorted(set(before) | set(after)) if before.get(f) != after.get(f)]
+        if changed:
             lines.append(f"job changed ({', '.join(changed)}): {key}")
-    for section in ("code", "environments"):
-        for path in sorted(set(old[section]) | set(new[section])):
-            if old[section].get(path) != new[section].get(path):
-                state = (
-                    "added"
-                    if path not in old[section]
-                    else "removed"
-                    if path not in new[section]
-                    else "content changed"
-                )
-                lines.append(f"{section[:-1] if section == 'environments' else section} {state}: {path}")
-    old_requested, new_requested = (
-        old.get("requested_environments", []),
-        new.get("requested_environments", []),
-    )
+    lines += file_difference(old["code"], new["code"], "code")
+    lines += file_difference(old["environments"], new["environments"], "environment")
+    old_requested = old.get("requested_environments", [])
+    new_requested = new.get("requested_environments", [])
     if old_requested != new_requested:
         lines.append(f"requested environments changed: {old_requested} -> {new_requested}")
     return lines
@@ -949,6 +959,72 @@ def compute(selected: dict[str, dict], workers: int) -> dict[str, dict]:
     return results
 
 
+def write_baseline(results: dict[str, dict], version: str, every_scenario: list[str], complete: bool) -> None:
+    """`update`: one file per scenario; the baseline's metadata only when every scenario ran."""
+    BASELINES.mkdir(parents=True, exist_ok=True)
+    for name, data in sorted(results.items()):
+        write_json(file_for(name, BASELINES), data)
+    if complete:
+        meta = {
+            "format": FORMAT,
+            "snakemake": version,
+            "platform": f"{platform.system()} {platform.machine()}",
+            "scenarios": sorted(every_scenario),
+        }
+        write_json(BASELINES / "_meta.json", meta)
+    ok = sum(1 for d in results.values() if d["status"] == "ok")
+    print(
+        f"wrote {len(results)} fingerprints ({ok} ok, {len(results) - ok} error) to {BASELINES.relative_to(REPO)}"
+    )
+
+
+def compare_scenario(name: str, new: dict) -> str:
+    """Print how one scenario differs from its baseline; "identical", "moved" or "different"."""
+    path = file_for(name, BASELINES)
+    if not path.is_file():
+        print(f"{name}: no baseline file")
+        return "different"
+    old = json.loads(path.read_text())
+    lines = describe_difference(old, new)
+    if not lines:
+        return "identical"
+    if moved_only(old, new):
+        moves = moved_files(old, new)
+        print(f"{name}: same content, files moved")
+        for before, after in moves[:20]:
+            print(f"   moved: {before} -> {after}")
+        for warning in location_warnings(moves):
+            print("   warning: " + warning)
+        return "moved"
+    print(f"{name}: DIFFERENT")
+    for line in lines[:20]:
+        print("   " + line)
+    if len(lines) > 20:
+        print(f"   ... {len(lines) - 20} more")
+    return "different"
+
+
+def check_baseline(results: dict[str, dict], version: str) -> int:
+    """`check`: exit 0 when every scenario matches (moved files count as a match), 1 otherwise."""
+    made_with = baseline_version(BASELINES)
+    if made_with is None:
+        print("no baseline; run `update` first")
+        return 2
+    if made_with != version:
+        print(
+            f"note: the baseline was made with Snakemake {made_with}, this is {version}; "
+            "a difference may come from the Snakemake version rather than from the repository"
+        )
+    outcomes = [compare_scenario(name, results[name]) for name in sorted(results)]
+    differences, moved = outcomes.count("different"), outcomes.count("moved")
+    note = f"; {moved} only because files moved (run `update` to record the new paths)" if moved else ""
+    print(
+        f"{len(results) - differences} of {len(results)} scenarios identical to the baseline "
+        f"(Snakemake {version}){note}"
+    )
+    return 1 if differences else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -961,70 +1037,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "list":
         print("\n".join(everything))
         return 0
-    selected = {k: v for k, v in everything.items() if not args.scenario or k in args.scenario}
     unknown = set(args.scenario or []) - set(everything)
     if unknown:
         parser.error("unknown scenario: " + ", ".join(sorted(unknown)))
+    selected = {k: v for k, v in everything.items() if not args.scenario or k in args.scenario}
     version = snakemake_version()
-    directory = BASELINES
     results = compute(selected, args.workers)
     if args.command == "update":
-        directory.mkdir(parents=True, exist_ok=True)
-        for name, data in sorted(results.items()):
-            write_json(file_for(name, directory), data)
-        meta = {
-            "format": FORMAT,
-            "snakemake": version,
-            "platform": f"{platform.system()} {platform.machine()}",
-            "scenarios": sorted(everything),
-        }
-        if not args.scenario:
-            write_json(directory / "_meta.json", meta)
-        ok = sum(1 for d in results.values() if d["status"] == "ok")
-        print(
-            f"wrote {len(results)} fingerprints ({ok} ok, {len(results) - ok} error) to {directory.relative_to(REPO)}"
-        )
+        write_baseline(results, version, list(everything), complete=not args.scenario)
         return 0
-    made_with = baseline_version(directory)
-    if made_with is None:
-        print("no baseline; run `update` first")
-        return 2
-    if made_with != version:
-        print(
-            f"note: the baseline was made with Snakemake {made_with}, this is {version}; "
-            "a difference may come from the Snakemake version rather than from the repository"
-        )
-    differences = moved = 0
-    for name in sorted(results):
-        path = file_for(name, directory)
-        if not path.is_file():
-            print(f"{name}: no baseline file")
-            differences += 1
-            continue
-        old = json.loads(path.read_text())
-        lines = describe_difference(old, results[name])
-        if lines and moved_only(old, results[name]):
-            moved += 1
-            moves = moved_files(old, results[name])
-            print(f"{name}: same content, files moved")
-            for before, after in moves[:20]:
-                print(f"   moved: {before} -> {after}")
-            for warning in location_warnings(moves):
-                print("   warning: " + warning)
-            continue
-        if lines:
-            differences += 1
-            print(f"{name}: DIFFERENT")
-            for line in lines[:20]:
-                print("   " + line)
-            if len(lines) > 20:
-                print(f"   ... {len(lines) - 20} more")
-    note = f"; {moved} only because files moved (run `update` to record the new paths)" if moved else ""
-    print(
-        f"{len(results) - differences} of {len(results)} scenarios identical to the baseline "
-        f"(Snakemake {version}){note}"
-    )
-    return 1 if differences else 0
+    return check_baseline(results, version)
 
 
 if __name__ == "__main__":

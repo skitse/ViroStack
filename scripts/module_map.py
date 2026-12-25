@@ -34,6 +34,7 @@ from __future__ import annotations
 import ast
 import re
 import sys
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -150,14 +151,14 @@ def rule_code(root: Path, module: str) -> tuple[list[str], set[str], set[str]]:
     everywhere: set[str] = set()
     for path in all_rule_files(root):
         chunks, assigned = split_chunks(path, root)
-        guards = [header_guards(chunk, assigned) for chunk in chunks]
-        unowned = {chunk_code(chunk) for chunk, (owner, _) in zip(chunks, guards) if owner is None}
+        guarded = [(chunk, *header_guards(chunk, assigned)) for chunk in chunks]
+        unowned = {chunk_code(chunk) for chunk, owner, _ in guarded if owner is None}
         everywhere |= unowned
-        mine = [chunk_code(chunk) for chunk, (owner, _) in zip(chunks, guards) if owner == module]
+        mine = [chunk_code(chunk) for chunk, owner, _ in guarded if owner == module]
         if mine:
             own += mine
             beside |= unowned
-        for chunk, (owner, mentioned) in zip(chunks, guards):
+        for chunk, owner, mentioned in guarded:
             if owner is None and module in mentioned:
                 beside.add(chunk_code(chunk))
                 for word in set(re.findall(r"[A-Za-z_]\w*", chunk.header)) & set(assigned):
@@ -269,45 +270,56 @@ def resolve_call(kind: str, call: str, text: str, owner: str | None) -> set[str]
     return None
 
 
-def collect_refs(text: str, owner: str | None, entry: Entry) -> None:
-    for _, name in re.findall(r"CTX\.script\(\s*" + LITERAL + r"\s*\)", text):
-        entry.scripts.add(name)
-    for _, name in re.findall(r"CTX\.env\(\s*" + LITERAL + r"\s*\)", text):
-        entry.envs.add(name)
-    for _, name in re.findall(r"CTX\.(?:db|require_db)\(\s*" + LITERAL + r"\s*\)", text):
-        entry.dbs.add(name)
+def collect_computed_refs(text: str, owner: str | None, entry: Entry) -> None:
+    """Non-literal ``CTX.script/env/db`` arguments: resolved to candidates, or listed as unresolved."""
     targets = {"script": entry.scripts, "env": entry.envs, "db": entry.dbs}
-    for kind, pattern in (("script", LITERAL), ("env", LITERAL), ("db", LITERAL)):
+    for kind, target in targets.items():
         method = "(?:db|require_db)" if kind == "db" else kind
         for call in re.findall(r"CTX\." + method + r"\(\s*((?:[^()]|\([^()]*\))*)\)", text):
-            if re.fullmatch(r"\s*" + pattern + r"\s*", call):
+            if re.fullmatch(r"\s*" + LITERAL + r"\s*", call):
                 continue
             candidates = resolve_call(kind, call, text, owner)
             if candidates is None:
                 entry.unresolved.add(f"CTX.{kind}({call.strip()})")
             else:
-                targets[kind].update(candidates)
+                target.update(candidates)
                 entry.resolved.add(f"CTX.{kind}({call.strip()}) -> {', '.join(sorted(candidates))}")
+
+
+def collect_results(text: str, owner: str | None, entry: Entry) -> None:
+    """``CTX.result('module', 'first/part', ...)``: the module's own results, or another module's."""
     for module, rest in re.findall(r"""CTX\.result\(\s*['"](\w+)['"]\s*((?:,[^)]*)?)\)""", text):
         first = re.match(r"""\s*,\s*['"]([^'"]*)['"]""", rest)
         if not first:
             entry.unresolved.add(f"CTX.result('{module}', <non-literal first path part>, ...)")
-            continue
-        label = first.group(1)
-        (entry.results if module == owner else entry.foreign).add(
-            label if module == owner else f"{module}/{label}"
-        )
-    for name in re.findall(r"CTX\.(\w+)\(", text):
-        if name not in KNOWN_CTX:
-            entry.ctx_helpers.add(name)
+        elif module == owner:
+            entry.results.add(first.group(1))
+        else:
+            entry.foreign.add(f"{module}/{first.group(1)}")
+
+
+def collect_path_refs(text: str, entry: Entry) -> None:
+    """Python files a chunk names by repository path, or imports from a ``workflow/scripts`` directory."""
     for path in re.findall(r"(?<![\w/])(modules/\w+/[\w./-]+?\.py)\b", text):
         if (REPO / path).is_file():
             entry.local.add(path)
+    imported = re.findall(r"^\s*(?:from|import)\s+(\w+)", text, flags=re.M)
     for directory in re.findall(r"workflow/scripts/([\w/]+)(?![\w/.])", text):
-        if (SCRIPTS / directory).is_dir():
-            for module in re.findall(r"^\s*(?:from|import)\s+(\w+)", text, flags=re.M):
-                if (SCRIPTS / directory / f"{module}.py").is_file():
-                    entry.scripts.add(f"{directory}/{module}.py")
+        entry.scripts.update(
+            f"{directory}/{name}.py" for name in imported if (SCRIPTS / directory / f"{name}.py").is_file()
+        )
+
+
+def collect_refs(text: str, owner: str | None, entry: Entry) -> None:
+    entry.scripts.update(name for _, name in re.findall(r"CTX\.script\(\s*" + LITERAL + r"\s*\)", text))
+    entry.envs.update(name for _, name in re.findall(r"CTX\.env\(\s*" + LITERAL + r"\s*\)", text))
+    entry.dbs.update(
+        name for _, name in re.findall(r"CTX\.(?:db|require_db)\(\s*" + LITERAL + r"\s*\)", text)
+    )
+    collect_computed_refs(text, owner, entry)
+    collect_results(text, owner, entry)
+    entry.ctx_helpers.update(set(re.findall(r"CTX\.(\w+)\(", text)) - KNOWN_CTX)
+    collect_path_refs(text, entry)
 
 
 def conda_section(body: list[str]) -> str:
@@ -324,6 +336,31 @@ def conda_section(body: list[str]) -> str:
             lines.append(follow)
         return "\n".join(lines)
     return ""
+
+
+def directive_environments(directive: str, mappings: dict[str, dict[str, str]]) -> dict:
+    """One ``conda:`` directive as ``rule_environments`` describes it."""
+    entry: dict = {
+        "names": sorted(name for _, name in re.findall(r"CTX\.env\(\s*" + LITERAL + r"\s*\)", directive)),
+        "mappings": [],
+    }
+    unresolved: list[str] = []
+    for call in re.findall(r"CTX\.env\(\s*([^)]*)\)", directive):
+        if re.fullmatch(r"\s*" + LITERAL + r"\s*", call):
+            continue
+        subscript = SUBSCRIPT.fullmatch(call)
+        if subscript and subscript.group(1) in mappings:
+            key = re.fullmatch(r"(?:wc|wildcards)\.(\w+)", subscript.group(2))
+            entry["mappings"].append(
+                {"values": mappings[subscript.group(1)], "wildcard": key.group(1) if key else None}
+            )
+        else:
+            unresolved.append(call.strip())
+    if not entry["names"] and not entry["mappings"] and not unresolved:
+        unresolved.append(directive.strip())
+    if unresolved:
+        entry["unresolved"] = unresolved
+    return entry
 
 
 def rule_environments() -> dict[str, dict]:
@@ -345,29 +382,7 @@ def rule_environments() -> dict[str, dict]:
                 directive = conda_section(body)
                 if not directive.strip():
                     continue
-                entry: dict = {"names": [], "mappings": []}
-                unresolved: list[str] = []
-                entry["names"] = sorted(
-                    n for _, n in re.findall(r"CTX\.env\(\s*" + LITERAL + r"\s*\)", directive)
-                )
-                for call in re.findall(r"CTX\.env\(\s*([^)]*)\)", directive):
-                    if re.fullmatch(r"\s*" + LITERAL + r"\s*", call):
-                        continue
-                    subscript = SUBSCRIPT.fullmatch(call)
-                    if subscript and subscript.group(1) in mappings:
-                        key = re.fullmatch(r"(?:wc|wildcards)\.(\w+)", subscript.group(2))
-                        entry["mappings"].append(
-                            {
-                                "values": mappings[subscript.group(1)],
-                                "wildcard": key.group(1) if key else None,
-                            }
-                        )
-                    else:
-                        unresolved.append(call.strip())
-                if not entry["names"] and not entry["mappings"] and not unresolved:
-                    unresolved.append(directive.strip())
-                if unresolved:
-                    entry["unresolved"] = unresolved
+                entry = directive_environments(directive, mappings)
                 if rule in found and found[rule] != entry:
                     raise ValueError(f"rule {rule} is defined twice with different environments")
                 found[rule] = entry
@@ -397,16 +412,8 @@ def is_local_code(path: Path) -> bool:
     return SCRIPTS in path.parents or MODULE_DIRS in path.parents
 
 
-def import_targets(path: Path) -> set[Path]:
-    """Local files (``workflow/scripts``, ``modules/``) imported by one script.
-
-    Best effort; see the module docstring.
-    """
-    source = path.read_text()
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return set()
+def import_roots(path: Path, source: str, tree: ast.Module) -> list[Path]:
+    """Directories a script's imports are looked up in, besides those Python itself searches."""
     roots = [path.parent, SCRIPTS]
     for node in ast.walk(tree):
         if not isinstance(node, ast.Assign) or not any(
@@ -419,7 +426,11 @@ def import_targets(path: Path) -> set[Path]:
                 context = (REPO / name).resolve()
                 if context.is_relative_to(SCRIPTS):
                     roots.append(context.parent)
-    roots += [path.parent.parent / d for d in re.findall(r"parents\[1\]\s*/\s*['\"](\w+)['\"]", source)]
+    return roots + [path.parent.parent / d for d in re.findall(r"parents\[1\]\s*/\s*['\"](\w+)['\"]", source)]
+
+
+def imported_names(tree: ast.Module) -> list[str]:
+    """Dotted names of every absolute import, with each ``from`` item also as MODULE.ITEM."""
     names: list[str] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -427,8 +438,27 @@ def import_targets(path: Path) -> set[Path]:
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             names.append(node.module)
             names += [f"{node.module}.{alias.name}" for alias in node.names]
-    # Owner-local readers can be loaded by path from an installed workflow.
-    # Their source still belongs to the execution inventory, just like an import.
+    return names
+
+
+def literal_calls(tree: ast.Module, function: str) -> Iterator[list[str | None]]:
+    """Arguments after the first of each call ``function(root, ...)``; None for a non-literal one."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == function:
+            yield [
+                argument.value
+                if isinstance(argument, ast.Constant) and isinstance(argument.value, str)
+                else None
+                for argument in node.args[1:]
+            ]
+
+
+def named_module_files(path: Path, tree: ast.Module) -> set[Path]:
+    """Files under ``modules/`` a script names by literal path.
+
+    Owner-local readers can be loaded by path from an installed workflow. Their source still belongs to
+    the execution inventory, just like an import.
+    """
     found = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
@@ -437,6 +467,12 @@ def import_targets(path: Path) -> set[Path]:
             candidate = (REPO / node.value).resolve()
             if candidate.is_relative_to(MODULE_DIRS) and candidate.is_file() and candidate != path:
                 found.add(candidate)
+    return found
+
+
+def declared_python_targets(path: Path, tree: ast.Module, names: list[str]) -> set[Path]:
+    """Implementations reached through ``lib.declared_python`` (python-apis.json of a module)."""
+    found: set[Path] = set()
     if "lib.declared_python.load_owner" in names and path.is_relative_to(SCRIPTS):
         from lib.declared_python import owner_declaration
 
@@ -445,68 +481,67 @@ def import_targets(path: Path) -> set[Path]:
     if "lib.declared_python.owner_declarations" in names:
         from lib.declared_python import owner_declarations
 
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "owner_declarations"
-                and 2 <= len(node.args) <= 3
-                and all(
-                    isinstance(argument, ast.Constant) and isinstance(argument.value, str)
-                    for argument in node.args[1:]
-                )
-            ):
-                values = [argument.value for argument in node.args[1:]]
+        for values in literal_calls(tree, "owner_declarations"):
+            if 1 <= len(values) <= 2 and None not in values:
                 for declaration, entry in owner_declarations(REPO, *values):
                     found.update((declaration, entry))
+    return found
+
+
+def owner_data_targets(tree: ast.Module, names: list[str]) -> set[Path]:
+    """Manifests and implementations read through ``control.owner_declarations``."""
+    found: set[Path] = set()
     if "control.owner_declarations.ordered_owner_data" in names:
         from control.owner_declarations import ordered_owner_data
 
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "ordered_owner_data"
-                and len(node.args) >= 2
-                and isinstance(node.args[1], ast.Constant)
-                and isinstance(node.args[1].value, str)
-            ):
-                for owner, _ in ordered_owner_data(REPO, node.args[1].value).values():
+        for values in literal_calls(tree, "ordered_owner_data"):
+            if values and values[0] is not None:
+                for owner, _ in ordered_owner_data(REPO, values[0]).values():
                     found.add(MODULE_DIRS / owner / "module.yaml")
     if "control.owner_declarations.ordered_owner_sources" in names:
         from control.owner_declarations import ordered_owner_sources
 
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "ordered_owner_sources"
-                and len(node.args) == 3
-                and all(isinstance(arg, ast.Constant) and isinstance(arg.value, str) for arg in node.args[1:])
-            ):
-                field, relative = (arg.value for arg in node.args[1:])
-                for _, _, manifest, entry in ordered_owner_sources(REPO, field, relative):
+        for values in literal_calls(tree, "ordered_owner_sources"):
+            if len(values) == 2 and None not in values:
+                for _, _, manifest, entry in ordered_owner_sources(REPO, *values):
                     found.update((manifest, entry))
-    api_names = {
-        node.args[1].value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "load_api"
-        and len(node.args) >= 2
-        and isinstance(node.args[1], ast.Constant)
-        and isinstance(node.args[1].value, str)
-    }
-    if api_names:
-        from control.modules import describe, module_dirs
+    return found
 
-        for directory in module_dirs(REPO):
-            for name, relative in describe(directory).get("controller_apis", {}).items():
-                if name in api_names:
-                    candidate = (directory / relative).resolve()
-                    if candidate.is_relative_to(directory.resolve()) and candidate.is_file():
-                        found.add(candidate)
-                        found.add(directory / "module.yaml")
+
+def controller_api_targets(tree: ast.Module) -> set[Path]:
+    """Implementations and manifests of the controller APIs a script loads by name (``load_api``)."""
+    api_names = {values[0] for values in literal_calls(tree, "load_api") if values and values[0] is not None}
+    if not api_names:
+        return set()
+    from control.modules import describe, module_dirs
+
+    found: set[Path] = set()
+    for directory in module_dirs(REPO):
+        for name, relative in describe(directory).get("controller_apis", {}).items():
+            if name not in api_names:
+                continue
+            candidate = (directory / relative).resolve()
+            if candidate.is_relative_to(directory.resolve()) and candidate.is_file():
+                found.update((candidate, directory / "module.yaml"))
+    return found
+
+
+def import_targets(path: Path) -> set[Path]:
+    """Local files (``workflow/scripts``, ``modules/``) imported by one script.
+
+    Best effort; see the module docstring.
+    """
+    source = path.read_text()
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return set()
+    names = imported_names(tree)
+    found = named_module_files(path, tree)
+    found |= declared_python_targets(path, tree, names)
+    found |= owner_data_targets(tree, names)
+    found |= controller_api_targets(tree)
+    roots = import_roots(path, source, tree)
     for name in names:
         parts = name.split(".")
         for root in roots:
@@ -516,30 +551,30 @@ def import_targets(path: Path) -> set[Path]:
     return found
 
 
+def import_closure(files: set[Path]) -> set[Path]:
+    """``files`` and every local file they import, transitively."""
+    seen = set(files)
+    frontier = list(files)
+    while frontier:
+        for target in import_targets(frontier.pop()):
+            if target not in seen:
+                seen.add(target)
+                frontier.append(target)
+    return seen
+
+
 def repo_helper_closure(paths: set[str]) -> set[str]:
     """Local helpers imported, transitively, by repository-relative Python files.
 
     Works wherever the scripts live (``workflow/scripts`` or a module directory), so a script that moves
     keeps its helpers. Returns repository-relative paths, without the given ones.
     """
-    seen: set[Path] = {REPO / p for p in paths if (REPO / p).is_file()}
-    frontier = list(seen)
-    while frontier:
-        for target in import_targets(frontier.pop()):
-            if target not in seen:
-                seen.add(target)
-                frontier.append(target)
+    seen = import_closure({REPO / p for p in paths if (REPO / p).is_file()})
     return {str(p.relative_to(REPO)) for p in seen} - set(paths)
 
 
 def helper_closure(scripts: set[str]) -> set[str]:
-    seen: set[Path] = {SCRIPTS / s for s in scripts if (SCRIPTS / s).is_file()}
-    frontier = list(seen)
-    while frontier:
-        for target in import_targets(frontier.pop()):
-            if target not in seen:
-                seen.add(target)
-                frontier.append(target)
+    seen = import_closure({SCRIPTS / s for s in scripts if (SCRIPTS / s).is_file()})
     return {str(p.relative_to(SCRIPTS)) for p in seen if p.is_relative_to(SCRIPTS)} - scripts
 
 
@@ -600,7 +635,7 @@ def analyse() -> tuple[dict[str, Entry], list[tuple[Chunk, Entry, list[str]]], d
     return modules, shared, modules
 
 
-def code(items) -> str:
+def code(items: Iterable[str]) -> str:
     return ", ".join(f"`{item}`" for item in sorted(items)) or "none"
 
 
@@ -718,15 +753,10 @@ def render() -> str:
 
 
 def main(argv: list[str]) -> int:
-    text = render()
-    if argv[1:] == ["--check"]:
-        if not TARGET.is_file() or TARGET.read_text() != text:
-            print(f"{TARGET} is stale; run: python scripts/module_map.py", file=sys.stderr)
-            return 1
-        return 0
-    TARGET.write_text(text)
-    print(TARGET)
-    return 0
+    # Imported here: control/reuse_equiv.py loads this file by path, without scripts/ on sys.path.
+    from generated_page import write_or_check
+
+    return write_or_check(TARGET, render(), "python scripts/module_map.py", argv[1:])
 
 
 if __name__ == "__main__":

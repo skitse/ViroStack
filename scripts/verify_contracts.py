@@ -3,6 +3,7 @@
 
 import csv
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,7 +14,7 @@ from verification import legacy  # noqa: E402
 from verification.legacy import CHECKS, CONTRACTS, FAIL  # noqa: E402, F401
 
 
-def imported_digest_errors(run, files, digests):
+def imported_digest_errors(run: Path, files: Iterable[Path], digests: object) -> list[tuple[str, str]]:
     relative = {item.relative_to(run).as_posix(): item for item in files}
     if not isinstance(digests, dict) or set(digests) != set(relative):
         return [("", "Imported product needs a digest for every bound file")]
@@ -24,7 +25,9 @@ def imported_digest_errors(run, files, digests):
     ]
 
 
-def build_report(run_dir, tolerance=legacy.TPM_TOLERANCE, *, require_product_receipts=False):
+def build_report(
+    run_dir: str | Path, tolerance: float = legacy.TPM_TOLERANCE, *, require_product_receipts: bool = False
+) -> dict:
     run = Path(run_dir).resolve()
     try:
         results = list(validate_run_products(run, ROOT / "schemas"))
@@ -65,7 +68,7 @@ def build_report(run_dir, tolerance=legacy.TPM_TOLERANCE, *, require_product_rec
     return report
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     return legacy.main(argv, reporter=build_report)
 
 

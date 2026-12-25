@@ -42,7 +42,8 @@ def field_constraints(field: dict) -> str:
     return ", ".join(details)
 
 
-def layout_lines(layout: dict) -> list[str]:
+def key_lines(layout: dict) -> list[str]:
+    """Primary and foreign keys of one table."""
     lines = []
     if layout.get("primary_key"):
         lines += ["Primary key is " + terms(layout["primary_key"]) + ".", ""]
@@ -54,6 +55,12 @@ def layout_lines(layout: dict) -> list[str]:
             terms(key["columns"]) + " references " + terms(key["references"]) + " in " + destination + ".",
             "",
         ]
+    return lines
+
+
+def rule_lines(layout: dict) -> list[str]:
+    """What the contract says about undeclared parts and about fields that depend on each other."""
+    lines = []
     for part in ("columns", "fields"):
         key = f"allow_extra_{part}"
         if key in layout:
@@ -65,26 +72,35 @@ def layout_lines(layout: dict) -> list[str]:
         lines += [terms(related) + " are present together or all missing.", ""]
     for first, last in layout.get("ordered_fields", []):
         lines += [code(first) + " is at or before " + code(last) + ".", ""]
+    return lines
+
+
+def content_lines(layout: dict) -> list[str]:
+    """What the cells of a matrix or the bytes of a plain file hold."""
     if layout.get("format") == "bytes":
-        lines += ["File bytes match the bundle digest " + code(layout["digest_field"]) + ".", ""]
-    if layout.get("format") == "matrix":
-        missing = " or missing values" if layout.get("nullable", False) else ""
-        unit = f" in {layout['unit']}" if layout.get("unit") else ""
-        lines += [
-            f"The row identifier is {code(layout['row_id'])}. "
-            f"Matrix cells contain {code(layout['type'])} values{unit}{missing}.",
-            "",
-        ]
-        constraints = field_constraints(layout)
-        if constraints:
-            lines += [f"Matrix value constraints are {constraints}.", ""]
-    fields = layout.get("columns", layout.get("fields", []))
-    if fields:
-        lines += [
-            "| Field | Type | Unit | Required | Nullable | Constraints | Meaning |",
-            "| --- | --- | --- | --- | --- | --- | --- |",
-        ]
-        lines.extend(
+        return ["File bytes match the bundle digest " + code(layout["digest_field"]) + ".", ""]
+    if layout.get("format") != "matrix":
+        return []
+    missing = " or missing values" if layout.get("nullable", False) else ""
+    unit = f" in {layout['unit']}" if layout.get("unit") else ""
+    lines = [
+        f"The row identifier is {code(layout['row_id'])}. "
+        f"Matrix cells contain {code(layout['type'])} values{unit}{missing}.",
+        "",
+    ]
+    constraints = field_constraints(layout)
+    if constraints:
+        lines += [f"Matrix value constraints are {constraints}.", ""]
+    return lines
+
+
+def field_table(fields: list[dict]) -> list[str]:
+    if not fields:
+        return []
+    return [
+        "| Field | Type | Unit | Required | Nullable | Constraints | Meaning |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+        *(
             row(
                 code(field["name"]),
                 code(field["type"]),
@@ -95,9 +111,14 @@ def layout_lines(layout: dict) -> list[str]:
                 field.get("description", ""),
             )
             for field in fields
-        )
-        lines.append("")
-    return lines
+        ),
+        "",
+    ]
+
+
+def layout_lines(layout: dict) -> list[str]:
+    fields = layout.get("columns", layout.get("fields", []))
+    return [*key_lines(layout), *rule_lines(layout), *content_lines(layout), *field_table(fields)]
 
 
 def schema_lines(schema: dict) -> list[str]:

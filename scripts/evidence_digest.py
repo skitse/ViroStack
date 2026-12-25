@@ -41,6 +41,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
 import plan_fingerprint as pf  # noqa: E402
+from module_levels import cells, evidence_records  # noqa: E402
 
 EVIDENCE = REPO / "docs/development/evidence.md"
 COLUMN = "Execution content"
@@ -52,15 +53,9 @@ VERIFIED_LEVEL = re.compile(r"^L[3-6]\b")
 CHANGED = "execution content changed since"
 
 
-def cells(line: str) -> list[str]:
-    return [cell.strip() for cell in line.strip().strip("|").split("|")]
-
-
 def table_rows(text: str | None = None) -> dict[str, dict]:
     """Module -> {level, cell} from the evidence "By module" table."""
     if text is None:
-        from module_levels import evidence_records
-
         return {
             name: {"level": record["level"], "cell": record["execution_content"]}
             for name, record in evidence_records(repo=REPO).items()
