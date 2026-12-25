@@ -7,10 +7,12 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import yaml
@@ -30,17 +32,19 @@ if __name__ == "__main__":
 
         _config = project_lock.config_argument(sys.argv[1:])
         print("\n".join(render_error(_problem, config=_config)), file=sys.stderr)
-        raise SystemExit(2)
+        raise SystemExit(2) from None
 
 from control.append import check_state, refuse_changed_resume, request_append
 from control.config import (
     ConfigError,
     DISCOVERED,
     MODULES,
+    Context,
     load_context,
     read_yaml,
     resolve,
 )
+from control.command_line import CONFIGURED_COMMANDS, build_parser
 from control.modules import module_templates
 from control.dbguide import REQUIRED_MARKER, build_guidance, render_guidance
 from control.detach import follow_instructions, start_detached
@@ -49,7 +53,7 @@ from control.identity import IdentityError, execution_environment, execution_rec
 from control.intake import intake_errors
 from control.preflight import disk_errors
 from control.keepgoing import WARNING as KEEP_GOING_WARNING, keep_going_requested
-from control.rehearse import DEFAULT_PAIRS, build_rehearsal, describe as describe_rehearsal
+from control.rehearse import build_rehearsal, describe as describe_rehearsal
 from control.release import create_release, verify_release
 from control.profile import verify_profile
 from control.smoke import smoke_environments
@@ -78,7 +82,9 @@ REMOVED_COMMANDS = {
 STAGES = load_stages(REPO, MODULES)
 
 
-def snakemake(repo, source, directory, args, native=True):
+def snakemake(
+    repo: Path, source: Path, directory: str | Path, args: argparse.Namespace, native: bool = True
+) -> list[str]:
     """The Snakemake command; ``native=False`` leaves out --stage and the flags given after --."""
     return [
         *snakemake_base(repo, source, directory),
@@ -92,7 +98,7 @@ def snakemake(repo, source, directory, args, native=True):
     ]
 
 
-def cores_option(args):
+def cores_option(args: argparse.Namespace) -> list[str]:
     """An explicit --cores wins; otherwise a profile decides, and without a profile one core is used."""
     if args.cores is not None:
         return ["--cores", str(args.cores)]
@@ -102,7 +108,7 @@ def cores_option(args):
 CONDA_CACHE_OPERATION_REFUSED = 97
 
 
-def plan_with_conda_prefix(command, prefix):
+def plan_with_conda_prefix(command: list[str], prefix: Path) -> int:
     """Guard the cache in the controller that applies native flags and profiles."""
     snakemake_bin = Path(command[0]).resolve()
     interpreters = [snakemake_bin.with_name(name) for name in ("python", "python3")]
@@ -150,12 +156,13 @@ cli.main()
     return status
 
 
-def print_notices(ctx):
+def print_notices(ctx: Context) -> None:
     for notice in getattr(ctx, "notices", []):
         print(notice, file=sys.stderr)
 
 
-def inspect_configuration(source, args):
+def inspect_configuration(source: Path, args: argparse.Namespace) -> tuple[Context, dict]:
+    """The loaded configuration and what a dry run of its workflow saw, with the paths that are missing."""
     ctx = load_context(source, REPO)
     print_notices(ctx)
     result, data = inspect_workflow(lambda tmp: snakemake(REPO, source, tmp, args, native=False))
@@ -180,7 +187,7 @@ def inspect_configuration(source, args):
     return ctx, data
 
 
-def databases_file_of(source):
+def databases_file_of(source: Path) -> Path | None:
     """The databases file a configuration points at, or None when it has none."""
     try:
         raw = read_yaml(source)
@@ -190,7 +197,7 @@ def databases_file_of(source):
     return resolve(reference, Path(source).parent) if reference else None
 
 
-def database_guidance(source, inspection=None, error_text=""):
+def database_guidance(source: Path, inspection: dict | None = None, error_text: str = "") -> list[dict]:
     """Per-resource setup blocks for databases the project still needs (never raises)."""
     missing = {}
     for entry in (inspection or {}).get("requirements", []):
@@ -208,13 +215,13 @@ def database_guidance(source, inspection=None, error_text=""):
         return []
 
 
-def print_database_guidance(items):
+def print_database_guidance(items: list[dict]) -> None:
     text = render_guidance(items, REPO)
     if text:
         print("\n".join(text), file=sys.stderr)
 
 
-def unlocked_project(command, ctx, source):
+def unlocked_project(command: str, ctx: Context, source: Path) -> bool:
     """True when this `run` should write the project's first lock; otherwise a notice if unlocked.
 
     resume and add continue a run that its identity already ties to its code (IDN002): no notice.
@@ -239,20 +246,18 @@ def unlocked_project(command, ctx, source):
     return False
 
 
-def report_problems(problems, config):
+def report_problems(problems: Iterable[Exception], config: Path) -> None:
     """Print every preflight problem with its NEXT line; the caller decides whether to stop."""
     for problem in problems:
         print("\n".join(render_error(problem, config=config)), file=sys.stderr)
 
 
-def project_id_of(args, project):
-    import re
-
+def project_id_of(args: argparse.Namespace, project: Path) -> str:
     valid_name = re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", project.name)
     return args.id or (project.name if valid_name else "study")
 
 
-def new_project_lock_line(project, config, packaged_release):
+def new_project_lock_line(project: Path, config: Path, packaged_release: Path | None) -> str:
     if packaged_release is not None:
         from control.module_release import install_project_release
 
@@ -260,7 +265,7 @@ def new_project_lock_line(project, config, packaged_release):
     return project_lock.lock_line_for_new_project(REPO, project, config)
 
 
-def import_layout(args, project, packaged_release=None):
+def import_layout(args: argparse.Namespace, project: Path, packaged_release: Path | None = None) -> None:
     """`init --import-layout LAYOUT --from-run DIR --from-stage NAME`: continue an earlier workflow's run."""
     from control import layout_import
 
@@ -294,45 +299,34 @@ def import_layout(args, project, packaged_release=None):
         print(new_project_lock_line(project, config, packaged_release), file=sys.stderr)
 
 
-def initialize(args):
-    project = args.project.resolve()
-    repo = REPO.resolve()
-    packaged_modules = DISCOVERED and (repo / "release.json").is_file()
+def refuse_project_in_repository(project: Path, repo: Path, packaged_modules: bool) -> None:
+    """A project and this checkout stay apart, except a project holding its own packaged release."""
     managed_package = packaged_modules and repo.parent == project_lock.releases_of(project)
     if repo == project or repo in project.parents or (project in repo.parents and not managed_package):
         raise ConfigError(f"Project must be separate from the source repository: {project}", code="PRJ002")
-    from control import adopt_products, layout_import
 
-    packaged_release = None
-    if packaged_modules:
-        from control.module_release import project_release
 
-        packaged_release = project_release(repo, project)
-    if layout_import.requested(args):
-        return import_layout(args, project, packaged_release)
-    product_flags = [name for name in adopt_products.FLAGS if getattr(args, name, None)]
-    if product_flags and not getattr(args, "recipe", None):
-        raise ConfigError(
-            "--catalog and the matrix flags need --recipe catalog-to-virome-ecology", code="CFG006"
-        )
-    if getattr(args, "recipe", None):
-        from control.recipes import load_recipe, write_recipe_project
+def initialize_from_recipe(
+    args: argparse.Namespace, project: Path, product_flags: list[str], packaged_release: Path | None
+) -> None:
+    """`init --recipe`: the recipe's configuration, with the products the flags name read in place."""
+    from control import adopt_products
+    from control.recipes import load_recipe, write_recipe_project
 
-        products = None
-        if product_flags:
-            adopt_products.check_recipe(load_recipe(REPO, args.recipe))
-            products = adopt_products.collect(args)
+    products = None
+    if product_flags:
+        adopt_products.check_recipe(load_recipe(REPO, args.recipe))
+        products = adopt_products.collect(args)
 
-        config_path = write_recipe_project(REPO, project, args.recipe, project_id_of(args, project), products)
-        write_project_files(project)
-        print(config_path)
-        print(f"Read {project / 'NEXT-STEPS.md'} for the exact commands; no analysis was launched.")
-        print(new_project_lock_line(project, config_path, packaged_release), file=sys.stderr)
-        return
-    config_dir = project / "configs/default"
-    if (config_dir / "config.yaml").exists():
-        raise ConfigError("Configuration already exists; refusing overwrite", code="PRJ001")
-    config_dir.mkdir(parents=True, exist_ok=True)
+    config_path = write_recipe_project(REPO, project, args.recipe, project_id_of(args, project), products)
+    write_project_files(project)
+    print(config_path)
+    print(f"Read {project / 'NEXT-STEPS.md'} for the exact commands; no analysis was launched.")
+    print(new_project_lock_line(project, config_path, packaged_release), file=sys.stderr)
+
+
+def copy_module_templates(config_dir: Path) -> list[str]:
+    """Copy every module's default settings next to the configuration; the modules' names."""
     templates = module_templates(REPO)
     for name, path in templates.items():
         target = config_dir / "modules" / f"{name}.yaml"
@@ -340,16 +334,25 @@ def initialize(args):
         if target.exists():
             raise ConfigError(f"Refusing overwrite: {target}", code="PRJ001")
         shutil.copyfile(path, target)
-    project_id = project_id_of(args, project)
+    return list(templates)
+
+
+def initialize_from_templates(args: argparse.Namespace, project: Path, packaged_release: Path | None) -> None:
+    """Plain `init`: every module's template, all disabled."""
+    config_dir = project / "configs/default"
+    if (config_dir / "config.yaml").exists():
+        raise ConfigError("Configuration already exists; refusing overwrite", code="PRJ001")
+    config_dir.mkdir(parents=True, exist_ok=True)
+    names = copy_module_templates(config_dir)
     config = {
         "schema_version": 1,
-        "project": {"id": project_id, "root": "../.."},
+        "project": {"id": project_id_of(args, project), "root": "../.."},
         "assay": args.assay,
         "samples": "samples.tsv",
         "run": {"directory": "runs/run-001"},
         "databases": "databases.yaml",
         "inputs": {},
-        "modules": {name: {"enabled": False, "config": f"modules/{name}.yaml"} for name in templates},
+        "modules": {name: {"enabled": False, "config": f"modules/{name}.yaml"} for name in names},
     }
     (config_dir / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
     (config_dir / "databases.yaml").write_text("# Add only resources required by selected tools.\n{}\n")
@@ -362,22 +365,52 @@ def initialize(args):
     print(new_project_lock_line(project, config_dir / "config.yaml", packaged_release), file=sys.stderr)
 
 
+def initialize(args: argparse.Namespace) -> int:
+    """`init`: from an earlier workflow's run, a recipe, or the module templates."""
+    from control import adopt_products, layout_import
+
+    project = args.project.resolve()
+    repo = REPO.resolve()
+    packaged_modules = bool(DISCOVERED) and (repo / "release.json").is_file()
+    refuse_project_in_repository(project, repo, packaged_modules)
+    packaged_release = None
+    if packaged_modules:
+        from control.module_release import project_release
+
+        packaged_release = project_release(repo, project)
+    if layout_import.requested(args):
+        import_layout(args, project, packaged_release)
+        return 0
+    product_flags = [name for name in adopt_products.FLAGS if getattr(args, name, None)]
+    recipe = getattr(args, "recipe", None)
+    if product_flags and not recipe:
+        raise ConfigError(
+            "--catalog and the matrix flags need --recipe catalog-to-virome-ecology", code="CFG006"
+        )
+    if recipe:
+        initialize_from_recipe(args, project, product_flags, packaged_release)
+    else:
+        initialize_from_templates(args, project, packaged_release)
+    return 0
+
+
 ADOPTED_FILES = ("samples.tsv", "site.yaml", "PLAN.md", ".gitignore", "NEXT-STEPS.md", "virostack.lock")
 
 
-def adopt_folder(args):
+def adopted_files(project: Path) -> set[Path]:
+    """The files `adopt` may write that exist now."""
+    candidates = [*project.glob("configs/*/*.yaml"), *(project / name for name in ADOPTED_FILES)]
+    return {path for path in candidates if path.is_file()}
+
+
+def adopt_folder(args: argparse.Namespace) -> int:
     """`adopt`: write what an existing folder lacks (configuration, project files) and a report."""
     from control.project_adopt import scan, write_report
 
     project = args.project.resolve()
     if not project.is_dir():
         raise ConfigError(f"No such folder to adopt: {project}", code="PRJ005")
-    present = lambda: {  # noqa: E731
-        path
-        for path in [*project.glob("configs/*/*.yaml"), *(project / name for name in ADOPTED_FILES)]
-        if path.is_file()
-    }
-    before = present()
+    before = adopted_files(project)
     configs = sorted(project.glob("configs/*/config.yaml"))
     if not configs:
         initialize(args)
@@ -385,7 +418,9 @@ def adopt_folder(args):
     else:
         write_project_files(project)
     found = scan(project)
-    report = write_report(project, found, configs[0] if configs else None, sorted(present() - before))
+    report = write_report(
+        project, found, configs[0] if configs else None, sorted(adopted_files(project) - before)
+    )
     print(report)
     print(
         f"Read {report.name}: {len(found['reads'])} read files, {len(found['sequences'])} sequence files found; "
@@ -395,7 +430,7 @@ def adopt_folder(args):
     return 0
 
 
-def extend(args):
+def extend(args: argparse.Namespace) -> int:
     """New run that adds modules and explicitly reuses verified products of a finished run."""
     from control.reuse_extend import extend_run
 
@@ -403,9 +438,10 @@ def extend(args):
         REPO, args.from_run, args.config, args.output, args.run, args.reuse, args.dry_run, args.detail
     )
     print("\n".join(lines))
+    return 0
 
 
-def print_smoke(summary):
+def print_smoke(summary: dict[str, list[str]]) -> None:
     """One line per outcome of the environment smoke test."""
     print(
         "Environment smoke test: tested "
@@ -417,7 +453,7 @@ def print_smoke(summary):
         print("No smoke commands in workflow/envs/smoke.yaml for: " + ", ".join(summary["no_spec"]))
 
 
-def rehearse(args, source):
+def rehearse(args: argparse.Namespace, source: Path) -> int:
     """Run the selected DAG on a read subsample in a separate run; never touches the real run."""
     ctx = load_context(source, REPO)
     info = build_rehearsal(ctx, REPO, args.rehearse_pairs)
@@ -431,7 +467,7 @@ def rehearse(args, source):
     return main(forwarded + (["--", *args.native] if args.native else []))
 
 
-def show_status(args):
+def show_status(args: argparse.Namespace) -> int:
     """One report (text, --json or --brief), or --watch until the run stops running."""
     if args.watch:
         from control.monitor import watch
@@ -449,16 +485,7 @@ def show_status(args):
     return 0
 
 
-def interval_seconds(value):
-    from control.monitor import MIN_INTERVAL
-
-    seconds = int(value)
-    if seconds < MIN_INTERVAL:
-        raise argparse.ArgumentTypeError(f"--interval must be at least {MIN_INTERVAL} seconds")
-    return seconds
-
-
-def manage_skills(args):
+def manage_skills(args: argparse.Namespace) -> int:
     chosen = args.assistants or list(skills_install.DEFAULT_TARGETS)
     targets = tuple(skills_install.TARGETS) if "all" in chosen else tuple(dict.fromkeys(chosen))
     if args.dir:
@@ -472,7 +499,7 @@ def manage_skills(args):
     return 0
 
 
-def write_lock(args):
+def write_lock(args: argparse.Namespace) -> int:
     """`lock --config C` freezes this clean checkout; `lock --from-run RUN` pins the run's release."""
     if args.config is not None:
         if args.project or args.commit:
@@ -491,7 +518,7 @@ def write_lock(args):
     return 0
 
 
-def upgrade(args):
+def upgrade(args: argparse.Namespace) -> int:
     """Preview a checkout or package upgrade; --accept rewrites the lock."""
     path = project_lock.find_lock(args.config)
     if path is None:
@@ -522,294 +549,420 @@ def upgrade(args):
     return 0
 
 
-class Parser(argparse.ArgumentParser):
-    """After a hand-over to a locked release, an unknown flag may be newer than that release."""
-
-    def error(self, message):
-        locked = os.environ.get(project_lock.GUARD)
-        if locked:
-            message += (
-                f" (this project is locked to release {locked[:12]} in its virostack.lock; flags added "
-                "after that release need `python scripts/pipeline.py upgrade --config CONFIG` first)"
-            )
-        super().error(message)
+class UsageError(Exception):
+    """Words that parse but do not go together; reported the way argparse reports a wrong flag."""
 
 
-def main(argv=None):
-    parser = Parser(description=__doc__)
-    sub = parser.add_subparsers(dest="command", required=True)
-    init = sub.add_parser("init", help="Create an editable project configuration without overwriting files")
-    init.add_argument("--project", required=True, type=Path)
-    init.add_argument("--id")
-    init.add_argument("--assay", choices=["metagenome", "virome"], default="metagenome")
-    init.add_argument(
-        "--recipe",
-        help="Start from a recipe: a name in config/recipes (for example reads-to-votu-abundance) "
-        "or the path to a recipe .yaml file",
+def check_claims(args: argparse.Namespace) -> int:
+    from control.claims import check_text, load_claims, render as render_claims
+
+    findings = check_text(args.text.read_text(), load_claims(REPO))
+    print("\n".join(render_claims(findings, str(args.text))))
+    return 1 if findings else 0
+
+
+def vary_setting(args: argparse.Namespace) -> int:
+    from control.sensitivity import vary
+
+    setting, _, value = args.setting.partition("=")
+    path = vary(args.config, setting, value, args.run_dir, args.label, REPO)
+    print(path)
+    print(
+        f"NEXT: reuse what the change does not affect: {project_lock.PIPELINE} extend --from-run "
+        f"FINISHED_RUN --config {path} --output EXTENDED.yaml --run {args.run_dir} --dry-run; after "
+        f"both runs finish: {project_lock.PIPELINE} compare --run FINISHED_RUN --run {args.run_dir} "
+        "--output DIR",
+        file=sys.stderr,
     )
-    init.add_argument("--catalog", type=Path, help="Existing vOTU representatives FASTA (catalog recipes)")
-    init.add_argument("--abundance-dir", type=Path, help="Directory with the four votu_*.tsv matrices")
-    for flag in ("--counts", "--tpm", "--rpkm", "--mean-depth"):
-        init.add_argument(flag, type=Path, help="Existing abundance matrix (all four or none)")
-    init.add_argument(
-        "--members",
-        type=Path,
-        help="Existing member manifest, members.tsv form (joint_id, sample_id; with --clusters)",
-    )
-    init.add_argument(
-        "--clusters",
-        type=Path,
-        help="Existing clusters table: representative<TAB>members; each member once, with a manifest row (CFG021)",
-    )
-    init.add_argument(
-        "--import-layout",
-        type=Path,
-        metavar="LAYOUT",
-        help="Continue a run of an earlier workflow described by this layout file "
-        "(docs/usage/import-layouts.md); its files are read in place",
-    )
-    init.add_argument("--from-run", type=Path, metavar="DIR", help="With --import-layout: the earlier run")
-    init.add_argument(
-        "--from-stage", metavar="NAME", help="With --import-layout: the layout's stage to continue from"
-    )
-    init.add_argument("--pilot-samples", type=int, help="With --import-layout: pilot on the first K samples")
-    init.add_argument(
-        "--pilot-votus", type=int, help="With --import-layout: pilot on the first N vOTUs of the catalog"
-    )
-    init.add_argument(
-        "--no-mags", action="store_true", help="With --import-layout: leave the MAG modules off"
-    )
-    adopt_cmd = sub.add_parser(
-        "adopt", help="Bring an existing analysis folder under the project layout; moves and deletes nothing"
-    )
-    adopt_cmd.add_argument("--project", required=True, type=Path)
-    adopt_cmd.add_argument("--id")
-    adopt_cmd.add_argument("--assay", choices=["metagenome", "virome"], default="metagenome")
-    adopt_cmd.add_argument("--recipe", help="Configuration from this recipe when the folder has none")
-    release = sub.add_parser("release", help="Freeze execution sources outside the source tree")
-    release.add_argument("--output", type=Path, required=True)
-    release.add_argument(
-        "--module-dir",
-        type=Path,
-        action="append",
-        default=[],
-        metavar="PATH",
-        help="Include a trusted local module directory in the frozen release; repeat as needed",
-    )
-    extension = sub.add_parser("extend", help="New run that reuses verified products of a finished run")
-    extension.add_argument("--from-run", required=True, type=Path, help="Finished source run directory")
-    extension.add_argument("--config", type=Path, required=True, help="New editable configuration (input)")
-    extension.add_argument("--output", type=Path, required=True, help="Extended configuration to write")
-    extension.add_argument(
-        "--run", type=Path, required=True, help="New run directory (relative to project.root)"
-    )
-    extension.add_argument(
-        "--reuse", nargs="+", metavar="MODULE", help="Reuse only these modules; refuse if any cannot be"
-    )
-    extension.add_argument(
-        "--dry-run", action="store_true", help="Report what would be reused; write nothing"
-    )
-    extension.add_argument(
-        "--detail", action="store_true", help="With --dry-run: also every reused file and every reason"
-    )
-    helps = {"add": "Append newly enabled modules to a finished run (same run directory, new attempt)"}
-    for name in ("check", "plan", "snapshot", "prepare", "run", "resume", "add"):
-        cmd = sub.add_parser(name, help=helps.get(name))
-        cmd.add_argument("--config", type=Path, required=True)
-        cmd.add_argument(
-            "--cores", type=int, help="Overrides the profile's cores; default 1 without a profile"
+    return 0
+
+
+def compare_runs(args: argparse.Namespace) -> int:
+    from control.sensitivity import write_comparison
+
+    if len(args.runs) != 2:
+        raise UsageError("compare takes exactly two --run")
+    first, second = (run.resolve() for run in args.runs)
+    written = write_comparison(first, second, args.output.resolve(), sample_scope=args.samples)
+    print("\n".join(map(str, written)))
+    return 0
+
+
+def report_directory(args: argparse.Namespace, run: Path) -> Path:
+    """Where a document about a run goes: --output, or PROJECT/COMMAND/RUN_NAME next to runs/."""
+    if args.output:
+        return args.output.resolve()
+    if run.parent.name != "runs":
+        raise UsageError(f"{args.command} needs --output when the run is not under PROJECT/runs/")
+    return (run.parent.parent / args.command / run.name).resolve()
+
+
+def write_run_report(args: argparse.Namespace) -> int:
+    """`methods`, `audit`, `export` and `crate`: one document from a finished run's records."""
+    run = args.run.resolve()
+    out = report_directory(args, run)
+    write = {
+        "methods": methods.write_methods,
+        "audit": write_audit,
+        "export": write_export,
+        "crate": write_crate,
+    }
+    extra = {"licence": args.license} if args.command == "crate" else {}
+    print("\n".join(map(str, write[args.command](run, out, REPO, **extra))))
+    if args.command == "audit":
+        print("\n".join(render_audit(run_audit(run, REPO))), file=sys.stderr)
+    return 0
+
+
+def take_in_delivery(args: argparse.Namespace) -> int:
+    """`intake scan` proposes a unit table; `intake build` turns the confirmed one into samples.tsv."""
+    project = args.project.resolve()
+    if args.action == "scan":
+        directories = [path.resolve() for path in args.directories]
+        batch = args.batch or directories[0].name
+        written = intake_scan.write_proposal(
+            intake_scan.scan(directories), directories, project / "intake" / batch
         )
-        cmd.add_argument("--profile", type=Path)
-        cmd.add_argument("--conda-prefix", type=Path)
-        if name == "prepare":
-            cmd.add_argument(
-                "--execute",
-                action="store_true",
-                help="Create selected Conda environments, then smoke-test each once",
-            )
-        if name in ("plan", "run", "resume"):
-            cmd.add_argument(
-                "--stage",
-                choices=[stage for stage, _ in STAGES],
-                help="Stop once this stage and every earlier one are done (config/stages.yaml); "
-                "continue later with resume --stage NEXT, or resume without --stage for the rest",
-            )
-        if name in ("run", "resume", "add"):
-            cmd.add_argument(
-                "--detach",
-                action="store_true",
-                help="Start the controller in its own session so a closed terminal or dropped SSH connection does not stop it",
-            )
-            cmd.add_argument(
-                "--keep-going",
-                action="store_true",
-                help="Let unrelated jobs continue after a failure (status then reports 'failing')",
-            )
-        if name in ("run", "resume"):
-            cmd.add_argument(
-                "--skip-orphan-check",
-                action="store_true",
-                help="Only after confirming with squeue that no job of the interrupted attempt runs, when sacct cannot be asked",
-            )
-        if name == "resume":
-            cmd.add_argument(
-                "--unlock",
-                action="store_true",
-                help="Remove a leftover Snakemake lock first; refused while a controller or its Slurm jobs are alive",
-            )
-            cmd.add_argument(
-                "--adopt-release",
-                action="store_true",
-                help="Continue this unfinished run with the code resume uses now; refused unless the changed "
-                "files belong only to modules without products and no environment changed",
-            )
-        if name == "run":
-            cmd.add_argument(
-                "--rehearse",
-                action="store_true",
-                help="Run the whole selected DAG on a read subsample in a separate rehearsal run; the real run is not touched",
-            )
-            cmd.add_argument(
-                "--rehearse-pairs",
-                type=int,
-                default=DEFAULT_PAIRS,
-                help="Read pairs per sample kept for --rehearse",
-            )
-    diagnose = sub.add_parser(
-        "diagnose",
-        help="Write one private support bundle (PROJECT/support/CASE) without reads, env vars or full logs",
+        print("\n".join(map(str, written)))
+        print("Resolve report.md with the user, edit units.tsv, then `intake build`.")
+        return 0
+    samples = (args.samples or project / "samples.tsv").resolve()
+    print("\n".join(intake_scan.build(args.units.resolve(), project, samples, args.replace)))
+    return 0
+
+
+def check_machine(args: argparse.Namespace) -> int:
+    findings = doctor.run_checks(REPO, args.project.resolve() if args.project else None)
+    print("\n".join(doctor.render(findings)))
+    return 1 if any(item.state == doctor.MISSING for item in findings) else 0
+
+
+def manage_environment_pins(args: argparse.Namespace) -> int:
+    if args.action == "lock" and not args.conda_prefix:
+        raise UsageError("envs lock needs --conda-prefix")
+    items = (
+        envlock.lock(REPO, args.conda_prefix.resolve(), args.platform, args.only)
+        if args.action == "lock"
+        else envlock.status(REPO, args.platform)
     )
-    diagnose.add_argument("--run", required=True, type=Path)
-    diagnose.add_argument(
-        "--project", type=Path, help="Project directory; default: the project root the run recorded"
+    print("\n".join(envlock.report(items)))
+    return 0
+
+
+def freeze_release(args: argparse.Namespace) -> int:
+    if args.module_dir:
+        from control.module_release import release_with_modules
+
+        print(release_with_modules(REPO, args.output, args.module_dir))
+    else:
+        print(create_release(REPO, args.output))
+    return 0
+
+
+def diagnose(args: argparse.Namespace) -> int:
+    from control.diagnostics import create_case
+
+    case = create_case(args.project, args.run, args.case, REPO)
+    print(case)
+    print(f"Read {case / 'summary.md'} first; review the bundle before sharing it.")
+    return 0
+
+
+def has_run_record(ctx: Context) -> bool:
+    return (ctx.run / "provenance/run.json").is_file()
+
+
+def print_suggestions(suggestions: list[dict]) -> None:
+    for item in suggestions:
+        print(render_suggestion(item), file=sys.stderr)
+
+
+def check_configuration(ctx: Context, inspection: dict, source: Path) -> int:
+    """`check`: everything that would stop a run, as JSON on stdout and as advice on stderr."""
+    inspection["database_guidance"] = database_guidance(source, inspection)
+    problems = intake_errors(ctx)
+    try:
+        # The same external-source rules run and prepare apply, reported now rather than later.
+        source_assets(ctx)
+    except IdentityError as exc:
+        problems.append(exc)
+    inspection["intake_problems"] = [{"code": item.code, "message": str(item)} for item in problems]
+    ok = not (inspection["missing_paths"] or problems)
+    locked = project_lock.find_lock(source) is not None
+    inspection["suggestions"] = project_suggestions("check", source, ok, locked)
+    print(json.dumps(inspection, indent=2))
+    print_database_guidance(inspection["database_guidance"])
+    report_problems(problems, source)
+    print_suggestions(inspection["suggestions"])
+    return 0 if ok else 2
+
+
+def report_missing_paths(args: argparse.Namespace, inspection: dict, source: Path) -> None:
+    """Stop when configured paths do not exist; `plan` only warns, since it runs nothing."""
+    listing = "\n  ".join(inspection["missing_paths"])
+    message = (
+        f"{len(inspection['missing_paths'])} configured input or resource paths do not exist:\n  {listing}"
     )
-    diagnose.add_argument("--case", help="Case name; default: case-<UTC time>")
-    status = sub.add_parser("status", help="Read-only report of a run's state and the next safe command")
-    status.add_argument("--run", required=True, type=Path)
-    status.add_argument("--config", type=Path, help="Editable configuration, to detect changes since the run")
-    shape = status.add_mutually_exclusive_group()
-    shape.add_argument("--json", action="store_true", help="Report as JSON (docs/usage/status-schema.md)")
-    shape.add_argument("--brief", action="store_true", help="One line for a progress update; ends with NEXT")
-    shape.add_argument("--watch", action="store_true", help="Refresh the brief line until the run stops")
-    status.add_argument(
-        "--interval",
-        type=interval_seconds,
-        default=60,
-        help="Seconds between --watch refreshes (default 60, at least 5)",
+    error = ConfigError(message, code="RES005")
+    print_database_guidance(database_guidance(source, inspection))
+    if args.command != "plan":
+        raise error
+    print("WARNING: the plan below cannot run yet.", file=sys.stderr)
+    print("\n".join(render_error(error, config=source)), file=sys.stderr)
+
+
+def plan(args: argparse.Namespace, inspection: dict, source: Path) -> int:
+    """`plan`: Snakemake's dry run in a throw-away directory."""
+    with tempfile.TemporaryDirectory(prefix="virome-plan-") as tmp:
+        command = snakemake(REPO, source, tmp, args) + ["--dry-run", "--printshellcmds"]
+        if args.profile:
+            command += ["--profile", str(args.profile.resolve())]
+        status = (
+            plan_with_conda_prefix(command, args.conda_prefix)
+            if args.conda_prefix is not None
+            else subprocess.call(command)
+        )
+    locked = project_lock.find_lock(source) is not None
+    ok = status == 0 and not inspection["missing_paths"]
+    print_suggestions(project_suggestions("plan", source, ok, locked))
+    return status
+
+
+def refuse_unready(args: argparse.Namespace, ctx: Context, source: Path) -> None:
+    """Every reason not to start that can be known before anything is frozen or written."""
+    if args.command in ("run", "resume") and has_run_record(ctx):
+        refuse_changed_resume(ctx.run, ctx)
+    if args.command == "add":
+        check_state(ctx.run)
+    if args.command in ("run", "resume", "add"):
+        problems = disk_errors(ctx) or intake_errors(ctx)
+        if problems:
+            report_problems(problems[1:], source)
+            raise problems[0]
+    if ctx.needs_native_runtime() and (
+        platform.system() != "Linux" or platform.machine().lower() not in {"x86_64", "amd64"}
+    ):
+        raise ConfigError("Scientific execution and environment creation require Linux x86_64", code="RUN004")
+
+
+def execution_release(ctx: Context, first_lock: bool) -> Path:
+    """The frozen code this command runs: this release itself, or a new one of the checkout."""
+    if (REPO / "release.json").is_file():
+        verify_release(REPO)
+        return REPO
+    repo = create_release(REPO, ctx.project / ".workflow/releases")
+    if first_lock:
+        data = project_lock.new_lock(repo.name, project_lock.head_commit(REPO))
+        path = project_lock.write_lock(ctx.project, data)
+        print(project_lock.describe(path, data) + " (first run of this project)", file=sys.stderr)
+    return repo
+
+
+def adopt_release(ctx: Context, repo: Path) -> None:
+    """`resume --adopt-release`: ask the next attempt to continue the run with this code."""
+    from control.adopt import request_adoption
+
+    enabled = [name for name in ctx.config["modules"] if ctx.enabled(name)]
+    adoption = request_adoption(ctx.run, repo, enabled, repo)
+    moved = len(adoption.get("moved_files") or [])
+    print(
+        f"Adopting release {Path(adoption['to_release']).name[:12]} into {ctx.run} (changed: "
+        + (", ".join(adoption["affected_modules"]) or "none")
+        + (f"; {moved} files moved with the same content" if moved else "")
+        + "); the attempt records it",
+        file=sys.stderr,
     )
-    pin = sub.add_parser("lock", help="Pin a project to one frozen release (PROJECT/virostack.lock)")
-    pin_source = pin.add_mutually_exclusive_group(required=True)
-    pin_source.add_argument(
-        "--config", type=Path, help="Freeze this clean checkout and lock the configuration's project to it"
-    )
-    pin_source.add_argument("--from-run", type=Path, help="Lock the project to the release this run used")
-    pin.add_argument(
-        "--project", type=Path, help="With --from-run: project directory (default: from the run's release)"
-    )
-    pin.add_argument(
-        "--commit",
-        help="With --from-run: git commit the run's release was frozen from (checked by rebuilding)",
-    )
-    move = sub.add_parser("upgrade", help="Preview a locked project's release upgrade")
-    move.add_argument("--config", type=Path, required=True)
-    move.add_argument(
-        "--module-release", type=Path, metavar="RELEASE", help="Select a verified local module package"
-    )
-    move.add_argument(
-        "--accept", action="store_true", help="Rewrite the lock to the selected release and record it"
-    )
-    intake = sub.add_parser("intake", help="Propose a sample table from a sequencing delivery, then build it")
-    intake_actions = intake.add_subparsers(dest="action", required=True)
-    scan_cmd = intake_actions.add_parser(
-        "scan", help="Read-only: propose units.tsv and report.md for delivery folders"
-    )
-    scan_cmd.add_argument("directories", nargs="+", type=Path)
-    scan_cmd.add_argument("--project", type=Path, required=True)
-    scan_cmd.add_argument("--batch", help="Name of this delivery (default: the first folder's name)")
-    build_cmd = intake_actions.add_parser(
-        "build", help="Write samples.tsv from a confirmed units.tsv, merging multi-unit samples"
-    )
-    build_cmd.add_argument("--project", type=Path, required=True)
-    build_cmd.add_argument("--units", type=Path, required=True)
-    build_cmd.add_argument("--samples", type=Path, help="Sample table to write (default PROJECT/samples.tsv)")
-    build_cmd.add_argument("--replace", action="store_true", help="Rewrite an existing sample table")
-    methods_cmd = sub.add_parser(
-        "methods", help="Methods draft, software list and citations from a run's records"
-    )
-    methods_cmd.add_argument("--run", type=Path, required=True)
-    methods_cmd.add_argument(
-        "--output", type=Path, help="Directory to write (default PROJECT/methods/RUN_NAME next to runs/)"
-    )
-    audit_cmd = sub.add_parser(
-        "audit", help="Read-only checks over a finished run's product tables, with suggested wording"
-    )
-    audit_cmd.add_argument("--run", type=Path, required=True)
-    audit_cmd.add_argument(
-        "--output", type=Path, help="Directory to write (default PROJECT/audit/RUN_NAME next to runs/)"
-    )
-    export_cmd = sub.add_parser(
-        "export", help="Submission package: methods, databases, audit, product tables, data availability"
-    )
-    export_cmd.add_argument("--run", type=Path, required=True)
-    export_cmd.add_argument(
-        "--output", type=Path, help="Directory to write (default PROJECT/export/RUN_NAME next to runs/)"
-    )
-    crate_cmd = sub.add_parser("crate", help="RO-Crate metadata of a finished run, from its records")
-    crate_cmd.add_argument("--run", type=Path, required=True)
-    crate_cmd.add_argument(
-        "--output", type=Path, help="Directory to write (default PROJECT/crate/RUN_NAME next to runs/)"
-    )
-    crate_cmd.add_argument(
-        "--license", help="Licence of the run's results, a URL or a name (default: a 'not stated' note)"
-    )
-    claims_cmd = sub.add_parser(
-        "claims", help="Flag wording in a draft that is stronger than the claims allow"
-    )
-    claims_cmd.add_argument("--text", type=Path, required=True)
-    sensitivity_cmd = sub.add_parser(
-        "sensitivity",
-        help="Write a configuration variant with one module setting changed (new run directory)",
-    )
-    sensitivity_cmd.add_argument("--config", type=Path, required=True)
-    sensitivity_cmd.add_argument("--set", dest="setting", required=True, help="MODULE.KEY=VALUE (YAML value)")
-    sensitivity_cmd.add_argument("--run", dest="run_dir", required=True, help="run.directory of the variant")
-    sensitivity_cmd.add_argument(
-        "--label", default="variant", help="Suffix of the new file (CONFIG.LABEL.yaml)"
-    )
-    compare_cmd = sub.add_parser("compare", help="Compare the headline results of two finished runs")
-    compare_cmd.add_argument("--run", dest="runs", type=Path, action="append", required=True)
-    compare_cmd.add_argument("--output", type=Path, required=True)
-    compare_cmd.add_argument(
-        "--samples", choices=("all", "shared"), default="all", help="Sample scope for statistics"
-    )
-    check_machine = sub.add_parser(
-        "doctor", help="Read-only readiness check of this machine (and a project's site card)"
-    )
-    check_machine.add_argument("--project", type=Path, help="Project directory whose site.yaml to check")
-    envs = sub.add_parser("envs", help="Lock rule environments into pin files, or show which are locked")
-    envs.add_argument("action", choices=["lock", "status"])
-    envs.add_argument("--conda-prefix", type=Path, help="Where Snakemake built the environments (lock)")
-    envs.add_argument(
-        "--platform", default="linux-64", help="Conda platform of the pin files (default linux-64)"
-    )
-    envs.add_argument("--only", action="append", help="Lock only this environment (repeatable)")
-    skills = sub.add_parser(
-        "skills", help="Install the assistant skills of this checkout, or show whether they are installed"
-    )
-    skills.add_argument("action", choices=["install", "status"])
-    skills.add_argument(
-        "--for",
-        dest="assistants",
-        choices=[*skills_install.TARGETS, "all"],
-        action="append",
-        help="Assistant skill directory: claude (~/.claude/skills), agents (~/.agents/skills, current Codex "
-        "and others), codex-legacy (~/.codex/skills), all; default claude and agents",
-    )
-    skills.add_argument(
-        "--dir",
-        type=Path,
-        help="Write into this skills directory instead (for example a project's .claude/skills)",
-    )
+
+
+def refuse_orphaned_jobs(args: argparse.Namespace, ctx: Context) -> None:
+    """Stop while Slurm jobs of an interrupted attempt may still write into the run."""
+    active, unverified = orphaned_jobs(ctx.run)
+    if active:
+        raise IdentityError(
+            "Slurm jobs submitted by the interrupted attempt are still active: " + ", ".join(active),
+            code="IDN012",
+        )
+    if unverified and not args.skip_orphan_check:
+        raise IdentityError(
+            "Slurm could not be asked (sacct missing or failed) about jobs of the interrupted "
+            f"attempt: {', '.join(unverified)}; confirm with `squeue -j {','.join(unverified)}` "
+            "that none is running, then rerun with --skip-orphan-check",
+            code="IDN012",
+        )
+
+
+def settle_earlier_attempts(args: argparse.Namespace, ctx: Context, repo: Path) -> None:
+    """Record what this attempt changes about the run and clear what an interrupted one left."""
+    if args.command == "add":
+        added = request_append(ctx, repo)
+        print("Appending to " + str(ctx.run) + ": " + ", ".join(added), file=sys.stderr)
+    if args.command == "resume":
+        if args.adopt_release:
+            adopt_release(ctx, repo)
+        event = recover_stale_guard(ctx.run)
+        if event is not None:
+            print(f"Recorded the interrupted attempt and cleared its stale guard: {event}", file=sys.stderr)
+    if args.command in ("run", "resume") and has_run_record(ctx):
+        refuse_orphaned_jobs(args, ctx)
+
+
+def conda_prefix_of(args: argparse.Namespace, ctx: Context) -> Path:
+    return args.conda_prefix.resolve() if args.conda_prefix else ctx.project / ".workflow/environments"
+
+
+def prepare_environments(
+    args: argparse.Namespace, ctx: Context, repo: Path, source: Path, inspection: dict
+) -> int:
+    """`prepare --execute`: create the selected environments, then smoke-test each once."""
+    conda_prefix = conda_prefix_of(args, ctx)
+    # Keep Conda's transient workflow metadata outside the future run identity.
+    with tempfile.TemporaryDirectory(prefix="virome-envs-") as tmp:
+        command = snakemake(repo, source, tmp, args) + [
+            "--software-deployment-method",
+            "conda",
+            "--conda-create-envs-only",
+            "--conda-prefix",
+            str(conda_prefix),
+        ]
+        status = subprocess.call(command)
+    if status:
+        return status
+    environments = [
+        Path(item["path"]) for item in inspection["requirements"] if item["kind"] == "environment"
+    ]
+    print_smoke(smoke_environments(repo, ctx.project, conda_prefix, environments))
+    return 0
+
+
+def unlock_run(args: argparse.Namespace, ctx: Context, repo: Path, source: Path) -> int:
+    """Remove Snakemake's lock; reached only once no guard and no submitted job is alive."""
+    if (ctx.run / ".writer").exists():
+        raise IdentityError("A writer guard is present; run status first", code="IDN005")
+    return subprocess.call(snakemake(repo, source, ctx.run, args, native=False) + ["--unlock"])
+
+
+def start_controller(args: argparse.Namespace, ctx: Context, repo: Path, source: Path) -> int:
+    """`run`, `resume` and `add`: hand the frozen configuration to Snakemake."""
+    command = snakemake(repo, source, ctx.run, args) + [
+        "--software-deployment-method",
+        "conda",
+        "--rerun-incomplete",
+        "--printshellcmds",
+        "--conda-prefix",
+        str(conda_prefix_of(args, ctx)),
+    ]
+    if args.profile:
+        command += ["--profile", str(args.profile.resolve())]
+    if keep_going_requested(args.keep_going, args.profile):
+        print(KEEP_GOING_WARNING, file=sys.stderr)
+    if args.keep_going:
+        command += ["--keep-going"]
+    if args.command in ("run", "resume"):
+        from control.adopt import adopted_rerun_arguments
+
+        command += adopted_rerun_arguments(ctx.run, args.native)
+    # The attempt records these, so `status` can print a resume or add that runs the same way.
+    env = execution_environment(execution_record(args.profile, args.cores, args.conda_prefix))
+    if args.detach:
+        started = start_detached(command, ctx.run, args.config.resolve(), env=env)
+        print("\n".join(follow_instructions(started)))
+        return 0
+    return subprocess.call(command, env=env)
+
+
+def execute(args: argparse.Namespace, ctx: Context, inspection: dict, source: Path, first_lock: bool) -> int:
+    """`prepare --execute`, `run`, `resume` and `add`: refuse, freeze, settle, then start."""
+    refuse_unready(args, ctx, source)
+    repo = execution_release(ctx, first_lock)
+    settle_earlier_attempts(args, ctx, repo)
+    frozen = freeze_configuration(ctx)
+    if args.profile:
+        verify_profile(args.profile, repo)
+    if args.command == "prepare":
+        return prepare_environments(args, ctx, repo, frozen, inspection)
+    if getattr(args, "unlock", False):
+        failed = unlock_run(args, ctx, repo, frozen)
+        if failed:
+            return failed
+    return start_controller(args, ctx, repo, frozen)
+
+
+def configured_command(args: argparse.Namespace) -> int:
+    """The commands that start from one editable configuration (CONFIGURED_COMMANDS)."""
+    source = args.config.resolve()
+    if args.cores is not None and args.cores < 1:
+        raise ConfigError("--cores must be positive", code="RUN002")
+    if getattr(args, "rehearse", False):
+        return rehearse(args, source)
+    ctx, inspection = inspect_configuration(source, args)
+    args.enabled = inspection.get("modules")
+    args.inspected_run = getattr(ctx, "run", None)
+    first_lock = unlocked_project(args.command, ctx, source)
+    if args.command == "snapshot":
+        print(freeze_configuration(ctx))
+        return 0
+    if args.command == "check":
+        return check_configuration(ctx, inspection, source)
+    if args.command == "prepare" and not args.execute:
+        print(json.dumps(inspection, indent=2))
+        print(
+            "Use --execute to create environments. Prepare databases separately using the documented database workflow."
+        )
+        return 0
+    if args.command == "resume" and not has_run_record(ctx):
+        raise ConfigError("No owned run to resume; use run for a new run directory", code="RUN003")
+    if inspection["missing_paths"] and args.command != "prepare":
+        report_missing_paths(args, inspection, source)
+    if args.command == "plan":
+        return plan(args, inspection, source)
+    return execute(args, ctx, inspection, source, first_lock)
+
+
+# What each command does; control/command_line.py says which words it takes.
+HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "init": initialize,
+    "adopt": adopt_folder,
+    "release": freeze_release,
+    "extend": extend,
+    "diagnose": diagnose,
+    "status": show_status,
+    "lock": write_lock,
+    "upgrade": upgrade,
+    "intake": take_in_delivery,
+    "methods": write_run_report,
+    "audit": write_run_report,
+    "export": write_run_report,
+    "crate": write_run_report,
+    "claims": check_claims,
+    "sensitivity": vary_setting,
+    "compare": compare_runs,
+    "doctor": check_machine,
+    "envs": manage_environment_pins,
+    "skills": manage_skills,
+    **dict.fromkeys(CONFIGURED_COMMANDS, configured_command),
+}
+
+
+def accepted_native_flags(args: argparse.Namespace, native: list[str]) -> list[str]:
+    """The Snakemake words after ``--``, or an error for one this command must not pass on."""
+    accepted = check_native(native, args.command)
+    names_target = any(word.split("=")[0] in ("--until", "-U") for word in accepted)
+    if getattr(args, "stage", None) and names_target:
+        raise ConfigError("Use either --stage or a native --until, not both", code="RUN008")
+    return accepted
+
+
+def report_failure(exc: Exception, args: argparse.Namespace) -> None:
+    """The error with its code and NEXT line, and database advice when that is what is missing."""
+    config = getattr(args, "config", None)
+    run = getattr(args, "run", None) or args.inspected_run
+    print("\n".join(render_error(exc, config=config and config.resolve(), run=run)), file=sys.stderr)
+    if config is not None and REQUIRED_MARKER in str(exc):
+        print_database_guidance(database_guidance(config.resolve(), error_text=str(exc)))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser(__doc__, STAGES)
     words = argv if argv is not None else sys.argv[1:]
     removed = REMOVED_COMMANDS.get(words[0]) if words else None
     if removed:
@@ -819,319 +972,16 @@ def main(argv=None):
     args = parser.parse_args(words)
     args.argv = list(words)
     args.native = []
+    args.inspected_run = None  # the run of the configuration, once a command has read it
     if native and args.command not in ("plan", "run", "resume", "add"):
         parser.error("native Snakemake flags after -- work only with plan, run, resume and add")
-    known = {}
     try:
-        args.native = check_native(native, args.command)
-        if getattr(args, "stage", None) and any(
-            word.split("=")[0] in ("--until", "-U") for word in args.native
-        ):
-            raise ConfigError("Use either --stage or a native --until, not both", code="RUN008")
-        if args.command == "status":
-            return show_status(args)
-        if args.command == "skills":
-            return manage_skills(args)
-        if args.command == "lock":
-            return write_lock(args)
-        if args.command == "upgrade":
-            return upgrade(args)
-        if args.command == "claims":
-            from control.claims import check_text, load_claims, render as render_claims
-
-            findings = check_text(args.text.read_text(), load_claims(REPO))
-            print("\n".join(render_claims(findings, str(args.text))))
-            return 1 if findings else 0
-        if args.command == "sensitivity":
-            from control.sensitivity import vary
-
-            setting, _, value = args.setting.partition("=")
-            path = vary(args.config, setting, value, args.run_dir, args.label, REPO)
-            print(path)
-            print(
-                f"NEXT: reuse what the change does not affect: {project_lock.PIPELINE} extend --from-run "
-                f"FINISHED_RUN --config {path} --output EXTENDED.yaml --run {args.run_dir} --dry-run; after "
-                f"both runs finish: {project_lock.PIPELINE} compare --run FINISHED_RUN --run {args.run_dir} "
-                "--output DIR",
-                file=sys.stderr,
-            )
-            return 0
-        if args.command == "compare":
-            from control.sensitivity import write_comparison
-
-            if len(args.runs) != 2:
-                parser.error("compare takes exactly two --run")
-            print(
-                "\n".join(
-                    map(
-                        str,
-                        write_comparison(
-                            *[r.resolve() for r in args.runs],
-                            args.output.resolve(),
-                            sample_scope=args.samples,
-                        ),
-                    )
-                )
-            )
-            return 0
-        if args.command in ("methods", "audit", "export", "crate"):
-            run = args.run.resolve()
-            out = args.output or (
-                run.parent.parent / args.command / run.name if run.parent.name == "runs" else None
-            )
-            if out is None:
-                parser.error(f"{args.command} needs --output when the run is not under PROJECT/runs/")
-            write = {
-                "methods": methods.write_methods,
-                "audit": write_audit,
-                "export": write_export,
-                "crate": write_crate,
-            }
-            extra = {"licence": args.license} if args.command == "crate" else {}
-            print("\n".join(map(str, write[args.command](run, out.resolve(), REPO, **extra))))
-            if args.command == "audit":
-                print("\n".join(render_audit(run_audit(run, REPO))), file=sys.stderr)
-            return 0
-        if args.command == "intake":
-            project = args.project.resolve()
-            if args.action == "scan":
-                directories = [path.resolve() for path in args.directories]
-                batch = args.batch or directories[0].name
-                written = intake_scan.write_proposal(
-                    intake_scan.scan(directories), directories, project / "intake" / batch
-                )
-                print("\n".join(map(str, written)))
-                print("Resolve report.md with the user, edit units.tsv, then `intake build`.")
-                return 0
-            samples = (args.samples or project / "samples.tsv").resolve()
-            print("\n".join(intake_scan.build(args.units.resolve(), project, samples, args.replace)))
-            return 0
-        if args.command == "doctor":
-            findings = doctor.run_checks(REPO, args.project.resolve() if args.project else None)
-            print("\n".join(doctor.render(findings)))
-            return 1 if any(item.state == doctor.MISSING for item in findings) else 0
-        if args.command == "envs":
-            if args.action == "lock" and not args.conda_prefix:
-                parser.error("envs lock needs --conda-prefix")
-            items = (
-                envlock.lock(REPO, args.conda_prefix.resolve(), args.platform, args.only)
-                if args.action == "lock"
-                else envlock.status(REPO, args.platform)
-            )
-            print("\n".join(envlock.report(items)))
-            return 0
-        if args.command == "init":
-            initialize(args)
-            return 0
-        if args.command == "adopt":
-            return adopt_folder(args)
-        if args.command == "release":
-            if args.module_dir:
-                from control.module_release import release_with_modules
-
-                print(release_with_modules(REPO, args.output, args.module_dir))
-            else:
-                print(create_release(REPO, args.output))
-            return 0
-        if args.command == "extend":
-            extend(args)
-            return 0
-        if args.command == "diagnose":
-            from control.diagnostics import create_case
-
-            case = create_case(args.project, args.run, args.case, REPO)
-            print(case)
-            print(f"Read {case / 'summary.md'} first; review the bundle before sharing it.")
-            return 0
-        source = args.config.resolve()
-        if args.cores is not None and args.cores < 1:
-            raise ConfigError("--cores must be positive", code="RUN002")
-        if getattr(args, "rehearse", False):
-            return rehearse(args, source)
-        ctx, inspection = inspect_configuration(source, args)
-        args.enabled = inspection.get("modules")
-        known["run"] = getattr(ctx, "run", None)
-        first_lock = unlocked_project(args.command, ctx, source)
-        if args.command == "snapshot":
-            print(freeze_configuration(ctx))
-            return 0
-        if args.command == "check":
-            inspection["database_guidance"] = database_guidance(source, inspection)
-            problems = intake_errors(ctx)
-            try:
-                # The same external-source rules run and prepare apply, reported now rather than later.
-                source_assets(ctx)
-            except IdentityError as exc:
-                problems.append(exc)
-            inspection["intake_problems"] = [{"code": item.code, "message": str(item)} for item in problems]
-            ok = not (inspection["missing_paths"] or problems)
-            locked = project_lock.find_lock(source) is not None
-            inspection["suggestions"] = project_suggestions("check", source, ok, locked)
-            print(json.dumps(inspection, indent=2))
-            print_database_guidance(inspection["database_guidance"])
-            report_problems(problems, source)
-            for item in inspection["suggestions"]:
-                print(render_suggestion(item), file=sys.stderr)
-            return 0 if ok else 2
-        if args.command == "prepare" and not args.execute:
-            print(json.dumps(inspection, indent=2))
-            print(
-                "Use --execute to create environments. Prepare databases separately using the documented database workflow."
-            )
-            return 0
-        if args.command == "resume" and not (ctx.run / "provenance/run.json").is_file():
-            raise ConfigError("No owned run to resume; use run for a new run directory", code="RUN003")
-        if inspection["missing_paths"] and args.command in ("plan", "run", "resume", "add"):
-            listing = "\n  ".join(inspection["missing_paths"])
-            message = (
-                f"{len(inspection['missing_paths'])} configured input or resource paths "
-                f"do not exist:\n  {listing}"
-            )
-            error = ConfigError(message, code="RES005")
-            print_database_guidance(database_guidance(source, inspection))
-            if args.command != "plan":
-                raise error
-            print("WARNING: the plan below cannot run yet.", file=sys.stderr)
-            print("\n".join(render_error(error, config=source)), file=sys.stderr)
-        if args.command == "plan":
-            with tempfile.TemporaryDirectory(prefix="virome-plan-") as tmp:
-                command = snakemake(REPO, source, tmp, args) + ["--dry-run", "--printshellcmds"]
-                if args.profile:
-                    command += ["--profile", str(args.profile.resolve())]
-                status = (
-                    plan_with_conda_prefix(command, args.conda_prefix)
-                    if args.conda_prefix is not None
-                    else subprocess.call(command)
-                )
-            locked = project_lock.find_lock(source) is not None
-            ok = status == 0 and not inspection["missing_paths"]
-            for item in project_suggestions("plan", source, ok, locked):
-                print(render_suggestion(item), file=sys.stderr)
-            return status
-        if args.command in ("run", "resume") and (ctx.run / "provenance/run.json").is_file():
-            refuse_changed_resume(ctx.run, ctx)
-        if args.command == "add":
-            check_state(ctx.run)
-        if args.command in ("run", "resume", "add"):
-            problems = disk_errors(ctx) or intake_errors(ctx)
-            if problems:
-                report_problems(problems[1:], source)
-                raise problems[0]
-        biological = ctx.needs_native_runtime()
-        if biological and (
-            platform.system() != "Linux" or platform.machine().lower() not in {"x86_64", "amd64"}
-        ):
-            raise ConfigError(
-                "Scientific execution and environment creation require Linux x86_64", code="RUN004"
-            )
-        if (REPO / "release.json").is_file():
-            verify_release(REPO)
-            repo = REPO
-        else:
-            repo = create_release(REPO, ctx.project / ".workflow/releases")
-            if first_lock:
-                data = project_lock.new_lock(repo.name, project_lock.head_commit(REPO))
-                path = project_lock.write_lock(ctx.project, data)
-                print(project_lock.describe(path, data) + " (first run of this project)", file=sys.stderr)
-        if args.command == "add":
-            added = request_append(ctx, repo)
-            print("Appending to " + str(ctx.run) + ": " + ", ".join(added), file=sys.stderr)
-        if args.command == "resume" and args.adopt_release:
-            from control.adopt import request_adoption
-
-            enabled = [name for name in ctx.config["modules"] if ctx.enabled(name)]
-            adoption = request_adoption(ctx.run, repo, enabled, repo)
-            moved = len(adoption.get("moved_files") or [])
-            print(
-                f"Adopting release {Path(adoption['to_release']).name[:12]} into {ctx.run} (changed: "
-                + (", ".join(adoption["affected_modules"]) or "none")
-                + (f"; {moved} files moved with the same content" if moved else "")
-                + "); the attempt records it",
-                file=sys.stderr,
-            )
-        if args.command == "resume":
-            event = recover_stale_guard(ctx.run)
-            if event is not None:
-                print(
-                    f"Recorded the interrupted attempt and cleared its stale guard: {event}", file=sys.stderr
-                )
-        if args.command in ("run", "resume") and (ctx.run / "provenance/run.json").is_file():
-            active, unverified = orphaned_jobs(ctx.run)
-            if active:
-                raise IdentityError(
-                    "Slurm jobs submitted by the interrupted attempt are still active: " + ", ".join(active),
-                    code="IDN012",
-                )
-            if unverified and not args.skip_orphan_check:
-                raise IdentityError(
-                    "Slurm could not be asked (sacct missing or failed) about jobs of the interrupted "
-                    f"attempt: {', '.join(unverified)}; confirm with `squeue -j {','.join(unverified)}` "
-                    "that none is running, then rerun with --skip-orphan-check",
-                    code="IDN012",
-                )
-        source = freeze_configuration(ctx)
-        if args.profile:
-            verify_profile(args.profile, repo)
-        if args.command == "prepare":
-            # Keep Conda's transient workflow metadata outside the future run identity.
-            conda_prefix = (
-                args.conda_prefix.resolve() if args.conda_prefix else ctx.project / ".workflow/environments"
-            )
-            with tempfile.TemporaryDirectory(prefix="virome-envs-") as tmp:
-                command = snakemake(repo, source, tmp, args) + [
-                    "--software-deployment-method",
-                    "conda",
-                    "--conda-create-envs-only",
-                ]
-                command += ["--conda-prefix", str(conda_prefix)]
-                status = subprocess.call(command)
-            if status:
-                return status
-            environments = [
-                Path(item["path"]) for item in inspection["requirements"] if item["kind"] == "environment"
-            ]
-            print_smoke(smoke_environments(repo, ctx.project, conda_prefix, environments))
-            return 0
-        if getattr(args, "unlock", False):
-            # Reached only after the guard was recovered or found absent and no submitted job is alive.
-            if (ctx.run / ".writer").exists():
-                raise IdentityError("A writer guard is present; run status first", code="IDN005")
-            unlocked = subprocess.call(snakemake(repo, source, ctx.run, args, native=False) + ["--unlock"])
-            if unlocked:
-                return unlocked
-        command = snakemake(repo, source, ctx.run, args) + [
-            "--software-deployment-method",
-            "conda",
-            "--rerun-incomplete",
-            "--printshellcmds",
-        ]
-        command += [
-            "--conda-prefix",
-            str(args.conda_prefix.resolve() if args.conda_prefix else ctx.project / ".workflow/environments"),
-        ]
-        if args.profile:
-            command += ["--profile", str(args.profile.resolve())]
-        if keep_going_requested(args.keep_going, args.profile):
-            print(KEEP_GOING_WARNING, file=sys.stderr)
-        if args.keep_going:
-            command += ["--keep-going"]
-        if args.command in ("run", "resume"):
-            from control.adopt import adopted_rerun_arguments
-
-            command += adopted_rerun_arguments(ctx.run, getattr(args, "native", []))
-        # The attempt records these, so `status` can print a resume or add that runs the same way.
-        env = execution_environment(execution_record(args.profile, args.cores, args.conda_prefix))
-        if args.detach:
-            started = start_detached(command, ctx.run, args.config.resolve(), env=env)
-            print("\n".join(follow_instructions(started)))
-            return 0
-        return subprocess.call(command, env=env)
+        args.native = accepted_native_flags(args, native)
+        return HANDLERS[args.command](args)
+    except UsageError as exc:
+        parser.error(str(exc))
     except (ConfigError, IdentityError, OSError, ValueError) as exc:
-        config = getattr(args, "config", None)
-        run = getattr(args, "run", None) or known.get("run")
-        print("\n".join(render_error(exc, config=config and config.resolve(), run=run)), file=sys.stderr)
-        if config is not None and REQUIRED_MARKER in str(exc):
-            print_database_guidance(database_guidance(config.resolve(), error_text=str(exc)))
+        report_failure(exc, args)
         return 2
 
 
