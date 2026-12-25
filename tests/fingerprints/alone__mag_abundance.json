@@ -5,7 +5,7 @@
   "workflow/scripts/integration/integration_io.py": "28562a8c17d603fefa0d2787c84351282906dfeca91e4a7d332191fce7d92d76",
   "workflow/scripts/integration/mag_deliver.py": "1d60d1cee194d1924f7e30e7be008e0257bd1febe30e649fac67d84712f78d2f",
   "workflow/scripts/lib/content_hash.py": "c7ea42d7c17ce971f0b1231fb7579ae4577de79203d010270d00ef5af94d272a",
-  "workflow/scripts/lib/contracts.py": "6fd7d592b58f73de608a2840ff23dbaea9e3ab1f348dc35eda27e7b576a07c06",
+  "workflow/scripts/lib/contracts.py": "caa0780a96063832522621615c05118a0262e3ccfc414ef9237bdf8929219176",
   "workflow/scripts/lib/fasta.py": "0b02327d508f2afc19731c5ba6a526f019ba11695141a9ffe4acd27489c87e0b",
   "workflow/scripts/lib/producer_states.py": "7e7e4dd8de7b5078c7406953625955a86c3b27ab7a1ed87ff7408a7ffec591ab",
   "workflow/scripts/lib/states.py": "89c179059b74f07c5e8eb206e8d5a51a93a2d28f5125062b65575ac6f9163375",

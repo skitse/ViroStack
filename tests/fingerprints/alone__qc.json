@@ -3,7 +3,7 @@
   "modules/qc/scripts/process.py": "d70b9ab8f27d4e08c3cdbdaea1c5eeafd538f0024410b7448353a47d1a37692c",
   "modules/qc/scripts/project_sample_features.py": "1105b8b6f769997aa0ff88a7e5b02c7163ec21bfafc95773efd397739a0915ec",
   "workflow/scripts/lib/content_hash.py": "c7ea42d7c17ce971f0b1231fb7579ae4577de79203d010270d00ef5af94d272a",
-  "workflow/scripts/lib/contracts.py": "6fd7d592b58f73de608a2840ff23dbaea9e3ab1f348dc35eda27e7b576a07c06",
+  "workflow/scripts/lib/contracts.py": "caa0780a96063832522621615c05118a0262e3ccfc414ef9237bdf8929219176",
   "workflow/scripts/lib/states.py": "89c179059b74f07c5e8eb206e8d5a51a93a2d28f5125062b65575ac6f9163375",
   "workflow/scripts/lib/tables.py": "c26a336f633a44d16ff980b856dfb5865f53f919b1ed2883732cf33514770bc5"
  },

@@ -48,7 +48,7 @@ evidence:
     table passed the new completeness check. VIBRANT and VirSorter2 not run (VirSorter2 has since run once through
     its wrapper outside the workflow, 2026-11-21; Workflow-wide records)'
   next_gate: VIBRANT and VirSorter2 runs, candidate comparisons
-  execution_content: '`verified/viral_detection_dvf` `c81a933bf712` verified at `f01a6ed` (run 86599; equal digest
+  execution_content: '`verified/viral_detection_dvf` `54342469611a` verified at `f01a6ed` (run 86599; equal digest
     at that commit); DeepVirFinder only with module defaults, not yet compared with the run''s effective configuration;
     on 2026-11-16 the bundled `dvf.py` was replaced by the pinned upstream file plus `viro-stack.patch` (new job `prepare_dvf_script`,
     new script path, new `deepvirfinder_upstream` key) and the script that runs has the same SHA-256 as the one in
@@ -67,7 +67,7 @@ evidence:
     goal acceptance-fixes F5: the shared product-cell checks in `lib/contracts.py` and `lib/feature_products.py` refuse
     number cells with underscores, surrounding spaces or non-decimal text; they validate saved products only, so commands
     and outputs are unchanged. 2026-11-27, merge of main `62be708` into plugin-refactor: `lib/tables.py` writes result
-    tables with the normal file mode instead of mkstemp''s 0600 (main `88b5dd2`); table contents and commands unchanged. 2026-12-05, R28 (owner decision B): the producer scripts write the public state word in status.json (completed, empty_candidates, filtered_all) instead of the older succeeded, no_candidates, all_filtered; only that word changes, no command, table or scientific output.'
+    tables with the normal file mode instead of mkstemp''s 0600 (main `88b5dd2`); table contents and commands unchanged. 2026-12-05, R28 (owner decision B): the producer scripts write the public state word in status.json (completed, empty_candidates, filtered_all) instead of the older succeeded, no_candidates, all_filtered; only that word changes, no command, table or scientific output. 2026-12-25, refactoring of the framework code: shared files under `workflow/scripts` were split into shorter functions and typed; the planned jobs and commands are unchanged, compared by reading and by dry run, not by running a tool.'
 database_order:
   dvf_models: 6
   vibrant: 4

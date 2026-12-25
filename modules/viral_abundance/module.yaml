@@ -504,7 +504,7 @@ evidence:
     run''s settings cannot be compared'
   next_gate: Pinned-environment run of the default plan (CoverM `primary`) through `pipeline.py`; representative
     data
-  execution_content: '`verified/e2e_86599` `3b40dcef9719` verified at `f01a6ed` (run 86599; equal digest at that
+  execution_content: '`verified/e2e_86599` `68595dc3a71c` verified at `f01a6ed` (run 86599; equal digest at that
     commit; module selection and settings from that run''s recorded methods); execution content changed since (2026-11-19,
     audit V04: `breadth_filtered` counts, breadth and depth come from primary alignments only, checked with samtools
     1.22 on macOS on a synthetic SAM, not in the pinned environment; decision B3-D3: the default policy is CoverM
@@ -519,7 +519,7 @@ evidence:
     (decision B5-D4); viral_abundance writes no such word, so commands and outputs are unchanged D3 adds typed abundance
     manifests after the existing matrix jobs. Synthetic tests confirm the default and enabled-policy matrix bindings
     without changing the native commands or matrices.)
-    2026-11-21, goal acceptance-fixes F5: the shared product-cell checks in `lib/contracts.py` and `lib/feature_products.py` refuse number cells with underscores, surrounding spaces or non-decimal text; they validate saved products only, so commands and outputs are unchanged. 2026-12-05, R28 (owner decision B): the producer scripts write the public state word in status.json (completed, empty_candidates, filtered_all) instead of the older succeeded, no_candidates, all_filtered; only that word changes, no command, table or scientific output.'
+    2026-11-21, goal acceptance-fixes F5: the shared product-cell checks in `lib/contracts.py` and `lib/feature_products.py` refuse number cells with underscores, surrounding spaces or non-decimal text; they validate saved products only, so commands and outputs are unchanged. 2026-12-05, R28 (owner decision B): the producer scripts write the public state word in status.json (completed, empty_candidates, filtered_all) instead of the older succeeded, no_candidates, all_filtered; only that word changes, no command, table or scientific output. 2026-12-25, refactoring of the framework code: shared files under `workflow/scripts` were split into shorter functions and typed; the planned jobs and commands are unchanged, compared by reading and by dry run, not by running a tool.'
 method_tools:
   coverm:
     order: 11

@@ -38,7 +38,7 @@ evidence:
     environments built from pin files): two contigs (5,380 and 4,990 bp), each a substring of its known source (phiX174,
     synthetic); independent checker passed'
   next_gate: Representative data, memory sizing
-  execution_content: '`verified/e2e_86599` `1804fdce3dce` verified at `f01a6ed` (run 86599; equal digest at that commit;
+  execution_content: '`verified/e2e_86599` `8295ee9723de` verified at `f01a6ed` (run 86599; equal digest at that commit;
     module selection and settings from that run''s recorded methods); execution content changed since (2026-11-20,
     audit V37: the shared helper `catalogs/common.py` changed (its FASTA reader also reads gzip); this module reads
     no FASTA through it, so commands and outputs are unchanged) D6 adds a projection or receipt for saved output.
@@ -46,7 +46,7 @@ evidence:
     checks in `lib/contracts.py` and `lib/feature_products.py` refuse number cells with underscores, surrounding spaces
     or non-decimal text; they validate saved products only, so commands and outputs are unchanged. 2026-11-27, merge
     of main `62be708` into plugin-refactor: `lib/tables.py` writes result tables with the normal file mode instead
-    of mkstemp''s 0600 (main `88b5dd2`); table contents and commands unchanged. 2026-12-05, R28 (owner decision B): the producer scripts write the public state word in status.json (completed, empty_candidates, filtered_all) instead of the older succeeded, no_candidates, all_filtered; only that word changes, no command, table or scientific output.'
+    of mkstemp''s 0600 (main `88b5dd2`); table contents and commands unchanged. 2026-12-05, R28 (owner decision B): the producer scripts write the public state word in status.json (completed, empty_candidates, filtered_all) instead of the older succeeded, no_candidates, all_filtered; only that word changes, no command, table or scientific output. 2026-12-25, refactoring of the framework code: shared files under `workflow/scripts` were split into shorter functions and typed; the planned jobs and commands are unchanged, compared by reading and by dry run, not by running a tool.'
 method_tools:
   megahit:
     order: 5

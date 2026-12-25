@@ -23,14 +23,14 @@ evidence:
     cluster-generic with a Slurm child job (2 CPUs, 4000 MB, 10 min); 8 reads retained, 5 product identities recorded,
     sealed jobscript matched the scheduler copy by SHA256
   next_gate: Representative reads
-  execution_content: '`alone/qc` `4a743b8ef323` watched from `ea9648c` (2026-11-16); the QC pilots ran an earlier
+  execution_content: '`alone/qc` `e1315037c4f5` watched from `ea9648c` (2026-11-16); the QC pilots ran an earlier
     release whose content was not recorded; execution content changed since (2026-11-20, audit V37: the shared helper
     `catalogs/common.py` changed (its FASTA reader also reads gzip); this module reads no FASTA through it, so commands
     and outputs are unchanged). D6 adds a sample feature projection tested on inert saved reports. 2026-11-21, goal
     acceptance-fixes F5: the shared product-cell checks in `lib/contracts.py` and `lib/feature_products.py` refuse
     number cells with underscores, surrounding spaces or non-decimal text; they validate saved products only, so commands
     and outputs are unchanged. 2026-11-27, merge of main `62be708` into plugin-refactor: `lib/tables.py` writes result
-    tables with the normal file mode instead of mkstemp''s 0600 (main `88b5dd2`); table contents and commands unchanged. 2026-12-05, R28 (owner decision B): the producer scripts write the public state word in status.json (completed, empty_candidates, filtered_all) instead of the older succeeded, no_candidates, all_filtered; only that word changes, no command, table or scientific output.'
+    tables with the normal file mode instead of mkstemp''s 0600 (main `88b5dd2`); table contents and commands unchanged. 2026-12-05, R28 (owner decision B): the producer scripts write the public state word in status.json (completed, empty_candidates, filtered_all) instead of the older succeeded, no_candidates, all_filtered; only that word changes, no command, table or scientific output. 2026-12-25, refactoring of the framework code: shared files under `workflow/scripts` were split into shorter functions and typed; the planned jobs and commands are unchanged, compared by reading and by dry run, not by running a tool.'
 method_tools:
   fastp:
     order: 2
