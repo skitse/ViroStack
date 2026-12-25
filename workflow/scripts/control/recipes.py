@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import yaml
 
@@ -106,7 +106,7 @@ def _items(data: Any, field: str, allowed: set[str], required: tuple[str, ...], 
 def validate_recipe(data: Any, path: Path, *, repo: Path = REPO) -> dict[str, Any]:
     """The structure every recipe has (the fields render_config and render_next_steps read)."""
 
-    def fail(detail: str) -> None:
+    def fail(detail: str) -> NoReturn:
         raise ConfigError(f"Recipe file {path} is malformed: {detail}", code="PRJ004")
 
     if not isinstance(data, dict):
@@ -115,35 +115,48 @@ def validate_recipe(data: Any, path: Path, *, repo: Path = REPO) -> dict[str, An
     absent = [key for key in REQUIRED_FIELDS if key not in data]
     if unknown or absent:
         fail(", ".join([*(f"unknown field {k!r}" for k in unknown), *(f"no {k!r} field" for k in absent)]))
-    if not isinstance(data["name"], str) or not NAME_PATTERN.fullmatch(data["name"]):
-        fail(f"name {data['name']!r} must be lower-case letters, digits and hyphens")
-    for key in ("summary", "sample_hint"):
-        if not isinstance(data[key], str) or not data[key].strip():
-            fail(f"`{key}` must be a non-empty text")
-    if data["assay"] not in ("metagenome", "virome"):
-        fail(f"assay must be metagenome or virome, not {data['assay']!r}")
+    if problem := _text_problem(data):
+        fail(problem)
     modules = _items(data["modules"], "modules", MODULE_FIELDS, ("name", "enabled"), path)
-    names = [entry["name"] for entry in modules]
-    strange = sorted({str(name) for name in names if name not in MODULES})
-    if strange:
-        fail(f"unknown modules {', '.join(strange)}")
-    if len(set(names)) != len(names):
-        fail("a module is listed twice")
-    for entry in modules:
-        if not isinstance(entry["enabled"], bool):
-            fail(f"modules {entry['name']}: enabled must be true or false")
-        if "parameters" in entry and not isinstance(entry["parameters"], dict):
-            fail(f"modules {entry['name']}: parameters must be a mapping")
+    if problem := _module_problem(modules):
+        fail(problem)
     for item in _items(data["resources"], "resources", set(RESOURCE_FIELDS), RESOURCE_FIELDS, path):
         if not all(isinstance(item[key], str) and item[key] for key in RESOURCE_FIELDS):
             fail("each resource needs id, tool and how as texts")
     _items(data.get("inputs") or [], "inputs", INPUT_FIELDS, ("name",), path)
     columns = data.get("sample_columns")
-    if columns is not None:
-        header = sample_header(repo)
-        if not isinstance(columns, list) or not set(columns) <= set(header):
-            fail(f"sample_columns must be a list of {', '.join(header)}")
+    header = sample_header(repo) if columns is not None else []
+    if columns is not None and (not isinstance(columns, list) or not set(columns) <= set(header)):
+        fail(f"sample_columns must be a list of {', '.join(header)}")
     return data
+
+
+def _text_problem(data: dict[str, Any]) -> str | None:
+    """The first thing wrong with a recipe's name, texts and assay."""
+    if not isinstance(data["name"], str) or not NAME_PATTERN.fullmatch(data["name"]):
+        return f"name {data['name']!r} must be lower-case letters, digits and hyphens"
+    for key in ("summary", "sample_hint"):
+        if not isinstance(data[key], str) or not data[key].strip():
+            return f"`{key}` must be a non-empty text"
+    if data["assay"] not in ("metagenome", "virome"):
+        return f"assay must be metagenome or virome, not {data['assay']!r}"
+    return None
+
+
+def _module_problem(modules: list[dict]) -> str | None:
+    """The first thing wrong with a recipe's module list."""
+    names = [entry["name"] for entry in modules]
+    strange = sorted({str(name) for name in names if name not in MODULES})
+    if strange:
+        return f"unknown modules {', '.join(strange)}"
+    if len(set(names)) != len(names):
+        return "a module is listed twice"
+    for entry in modules:
+        if not isinstance(entry["enabled"], bool):
+            return f"modules {entry['name']}: enabled must be true or false"
+        if "parameters" in entry and not isinstance(entry["parameters"], dict):
+            return f"modules {entry['name']}: parameters must be a mapping"
+    return None
 
 
 def _comment_lines(text: str, indent: str) -> list[str]:

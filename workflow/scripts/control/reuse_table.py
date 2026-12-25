@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 import re
+from typing import Any
 
 from control.config import INPUTS, SAMPLE_COLUMNS, SHARED_INPUTS, ConfigError, keys, read_yaml
 from control.modules import builtin_names, configured_input_names, discover
@@ -14,12 +16,15 @@ from control.owner_declarations import REPO, ordered_owner_data
 from lib.feature_products import declared_products, declared_requirements
 
 TABLE_RELATIVE = "config/reuse.yaml"
+Defaults = Callable[[str], dict]  # module name -> its configuration template
 BIND_KINDS = {"sample_column", "input", "module_param"}
 TYPED_INPUT_CALL = re.compile(r"\bCTX\.input_product\s*\(")
 TYPED_INPUT_LITERAL = re.compile(r"""\bCTX\.input_product\s*\(\s*['"]([a-z_]+)['"]\s*(?=[,)])""")
 
 
-def product_dependencies(repo=REPO, *, descriptions=None):
+def product_dependencies(
+    repo: Path = REPO, *, descriptions: Iterable[dict] | None = None
+) -> dict[str, tuple[str, str]]:
     """Return the input helper and provider for each reuse input type."""
     dependencies = {}
     for kind, (owner, spec) in ordered_owner_data(repo, "reuse_inputs", descriptions=descriptions).items():
@@ -34,7 +39,7 @@ PRODUCT_DEPENDENCIES = product_dependencies()
 
 
 @cache
-def feature_consumers(repo=REPO):
+def feature_consumers(repo: Path = REPO) -> tuple[tuple[str, str], ...]:
     """Return the owner and parameter of each historical feature selector."""
     return tuple(
         (owner, parameter)
@@ -80,10 +85,10 @@ class FeaturePair:
     table: str
     status: str
 
-    def paths(self, module):
+    def paths(self, module: str) -> dict[str, str]:
         return {key: f"results/{module}/{getattr(self, key)}" for key in ("table", "status")}
 
-    def target(self, module, *, consumer=None):
+    def target(self, module: str, *, consumer: tuple[str, str] | None = None) -> str:
         if consumer is None:
             consumer = next(iter(feature_consumers()), None)
         if consumer is None:
@@ -102,24 +107,24 @@ class ModuleEntry:
     features: tuple[FeaturePair, ...] = ()
 
 
-def malformed(message: str, origin=TABLE_RELATIVE) -> ConfigError:
+def malformed(message: str, origin: str = TABLE_RELATIVE) -> ConfigError:
     return ConfigError(f"{origin}: {message}", code="REU010")
 
 
-def check_keys(value, allowed, label, origin):
+def check_keys(value: Any, allowed: Collection[str], label: str, origin: str) -> None:
     try:
         keys(value, allowed, label)
     except ConfigError as exc:
         raise malformed(str(exc), origin) from exc
 
 
-def strings(raw, label, origin):
+def strings(raw: Any, label: str, origin: str) -> tuple[str, ...]:
     if not isinstance(raw, list) or any(not isinstance(item, str) or not item.strip() for item in raw):
         raise malformed(f"{label} must be a list of nonempty strings", origin)
     return tuple(raw)
 
 
-def parameter(defaults, module, path, origin):
+def parameter(defaults: Defaults, module: str, path: Iterable[str], origin: str) -> Any:
     value = defaults(module)
     for item in path:
         if not isinstance(value, dict) or item not in value:
@@ -128,7 +133,9 @@ def parameter(defaults, module, path, origin):
     return value
 
 
-def condition(raw, label, defaults, module, origin):
+def condition(
+    raw: Any, label: str, defaults: Defaults, module: str, origin: str
+) -> tuple[tuple[str, ...], Any]:
     if raw is None:
         return (), None
     check_keys(raw, {"path", "equals"}, f"reuse bind {label}", origin)
@@ -139,7 +146,16 @@ def condition(raw, label, defaults, module, origin):
     return path, raw["equals"]
 
 
-def parse_bind(raw, module, names, defaults, per_sample, origin, *, input_names=INPUTS) -> Bind:
+def parse_bind(
+    raw: Any,
+    module: str,
+    names: Collection[str],
+    defaults: Defaults,
+    per_sample: bool,
+    origin: str,
+    *,
+    input_names: Collection[str] = INPUTS,
+) -> Bind:
     allowed = {"kind", "column", "key", "module", "path", "when", "when_source"}
     check_keys(raw, allowed, "reuse bind", origin)
     kind = raw.get("kind")
@@ -180,7 +196,15 @@ def parse_bind(raw, module, names, defaults, per_sample, origin, *, input_names=
     )
 
 
-def parse_product(raw, module, names, defaults, origin, *, input_names=INPUTS) -> Product:
+def parse_product(
+    raw: Any,
+    module: str,
+    names: Collection[str],
+    defaults: Defaults,
+    origin: str,
+    *,
+    input_names: Collection[str] = INPUTS,
+) -> Product:
     check_keys(raw, {"id", "path", "per_sample", "group", "when_tool", "binds"}, "reuse product", origin)
     product_id, path = raw.get("id"), raw.get("path")
     if any(not isinstance(value, str) or not value.strip() for value in (product_id, path)):
@@ -213,7 +237,15 @@ def parse_product(raw, module, names, defaults, origin, *, input_names=INPUTS) -
 
 
 def parse_entry(
-    name, item, names, defaults, origin, requires=(), features=(), *, input_names=INPUTS
+    name: str,
+    item: Any,
+    names: set[str],
+    defaults: Defaults,
+    origin: str,
+    requires: tuple[str, ...] = (),
+    features: tuple[FeaturePair, ...] = (),
+    *,
+    input_names: Collection[str] = INPUTS,
 ) -> ModuleEntry:
     check_keys(item, {"upstream", "omitted_consumers", "products"}, f"reuse {name}", origin)
     raw_products = item.get("products", [])
@@ -248,7 +280,7 @@ def legacy_entries(repo: Path) -> dict:
     return raw["modules"]
 
 
-def ordered_declarations(modules):
+def ordered_declarations(modules: dict[str, dict]) -> Iterator[dict]:
     """Retain explicit reuse presentation order ahead of ordinary discovered declarations."""
     order = {}
     for name, module in modules.items():
@@ -266,8 +298,15 @@ def ordered_declarations(modules):
 
 
 def module_entry(
-    module, builtin, names, defaults, table, *, input_names=INPUTS, dependencies=PRODUCT_DEPENDENCIES
-):
+    module: dict,
+    builtin: Collection[str],
+    names: set[str],
+    defaults: Defaults,
+    table: dict[str, ModuleEntry],
+    *,
+    input_names: Collection[str] = INPUTS,
+    dependencies: dict[str, tuple[str, str]] = PRODUCT_DEPENDENCIES,
+) -> ModuleEntry | None:
     name = module["name"]
     if "reuse" not in module and (name in builtin or not module.get("provides")):
         return None
@@ -312,7 +351,7 @@ def module_entry(
     return replace(entry, upstream=tuple(dict.fromkeys(upstream)))
 
 
-def required_kinds(module) -> list[str]:
+def required_kinds(module: dict) -> list[str]:
     """Every product type a module names in ``requires``, optional and alternative ones included."""
     kinds = []
     for spec in declared_requirements(module, include_unrouted=True):
@@ -323,7 +362,12 @@ def required_kinds(module) -> list[str]:
     return kinds
 
 
-def with_typed_upstream(table, modules, builtin, dependencies):
+def with_typed_upstream(
+    table: dict[str, ModuleEntry],
+    modules: dict[str, dict],
+    builtin: Collection[str],
+    dependencies: dict[str, tuple[str, str]],
+) -> dict[str, ModuleEntry]:
     """Add the providers of the typed inputs of each contributed module to its upstream.
 
     Which provider a run reads depends on its configuration, so every module that can provide a
@@ -369,7 +413,7 @@ def load_table(repo: Path) -> dict[str, ModuleEntry]:
         raise malformed(str(exc), str(repo)) from exc
     templates = {}
 
-    def defaults(name):
+    def defaults(name: str) -> dict:
         if name not in templates:
             directory = modules[name]["dir"] if name in modules else repo / "modules" / name
             path = directory / "config.yaml"

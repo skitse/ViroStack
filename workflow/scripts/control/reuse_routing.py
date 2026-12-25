@@ -3,8 +3,9 @@
 A rule reaches its inputs through ``CTX`` methods and named functions in the rule files.
 Those helpers may be shared or owned by other modules. ``extend`` compares the source release with this
 checkout: every ``Context`` method and rule-file function the module's rule code calls, with the
-methods and functions those call, by syntax tree. Comments, docstrings and layout do not count, and a
-function is found by name wherever it is defined, so moving it to another file is not a change.
+methods and functions those call, by syntax tree. Comments, docstrings, type annotations and layout do
+not count, and a function is found by name wherever it is defined, so moving it to another file is not a
+change.
 
 Not followed: attributes ``Context.__init__`` sets (what the configuration resolves to is compared by
 the input checks of ``reuse_equiv``), code imported from outside ``workflow/scripts/control``, and
@@ -32,6 +33,9 @@ NAME_CALL = re.compile(r"(?<![\w.])([A-Za-z_]\w*)\s*\(")
 TOP_LEVEL = re.compile(r"[^\s#)\]}]")
 DEFINITION = re.compile(r"def\s+([A-Za-z_]\w*)\s*\(")
 UNREADABLE = "<not found>"
+Reference = tuple[str, str, str | None]  # (method, module or rule; name; file that refers to it)
+Binding = tuple[str, str]  # (defining file, symbol)
+Variants = dict[Binding | None, tuple[str, set[str]]]  # definition -> (normalized code, calling files)
 
 
 @dataclass
@@ -51,12 +55,17 @@ class Code:
 
 
 def normalized(node: ast.AST | str) -> str:
-    """A syntax tree without docstrings, as text (a rule-file function that does not parse: its text)."""
+    """A syntax tree without docstrings and type annotations of its parameters and result, as text
+    (a rule-file function that does not parse: its text)."""
     if isinstance(node, str):
         return node
     node = copy.deepcopy(node)
     for item in ast.walk(node):
         body = getattr(item, "body", None)
+        if isinstance(item, ast.arg):
+            item.annotation = None
+        if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
+            item.returns = None
         if (
             isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
             and body
@@ -102,7 +111,7 @@ def rule_functions(root: Path) -> dict[str, list[ast.AST | str]]:
     for path in all_rule_files(root):
         lines = path.read_text().splitlines()
         starts = [index for index, line in enumerate(lines) if line and TOP_LEVEL.match(line)]
-        for begin, end in zip(starts, starts[1:] + [len(lines)]):
+        for begin, end in zip(starts, starts[1:] + [len(lines)], strict=True):
             match = DEFINITION.match(lines[begin])
             if not match:
                 continue
@@ -163,7 +172,7 @@ def read_exports(code: Code, root: Path) -> None:
 def read_input_routes(code: Code, root: Path) -> None:
     """Capture route data when the selected dispatcher delegates through declarations."""
 
-    def uses(method, attribute):
+    def uses(method: str, attribute: str) -> bool:
         dispatcher = code.methods.get(method)
         return dispatcher is not None and any(
             isinstance(node, ast.Attribute)
@@ -194,8 +203,24 @@ def read_input_routes(code: Code, root: Path) -> None:
 @functools.lru_cache(maxsize=8)
 def read_code(root: str) -> Code:
     code = Code(rule_functions=rule_functions(Path(root)))
+    contexts = read_control_files(code, Path(root))
+    if len(contexts) != 1:
+        code.problem = f"{len(contexts)} classes named Context in {CONTROL}"
+        return code
+    code.context_file, context = contexts[0]
+    code.methods.update(class_members(context))
+    source = Path(root).resolve()
+    for read in (read_hooks, read_exports, read_input_routes):
+        read(code, source)
+        if code.problem is not None:
+            break
+    return code
+
+
+def read_control_files(code: Code, root: Path) -> list[tuple[str, ast.ClassDef]]:
+    """Fill ``code`` with every control file's names; returns (file, class) of each ``Context``."""
     contexts = []
-    for path in sorted((Path(root) / CONTROL).glob("*.py")):
+    for path in sorted((root / CONTROL).glob("*.py")):
         try:
             tree = ast.parse(path.read_text())
         except (OSError, SyntaxError, ValueError):
@@ -207,27 +232,23 @@ def read_code(root: str) -> Code:
             for node in tree.body
             if isinstance(node, ast.ClassDef) and node.name == "Context"
         ]
-    if len(contexts) != 1:
-        code.problem = f"{len(contexts)} classes named Context in {CONTROL}"
-        return code
-    code.context_file, context = contexts[0]
-    for node in context.body:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            code.methods[node.name] = node
-        elif isinstance(node, ast.Assign):  # an alias such as ``require_db = db``
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    code.methods[target.id] = node
-    source = Path(root).resolve()
-    read_hooks(code, source)
-    if code.problem is None:
-        read_exports(code, source)
-    if code.problem is None:
-        read_input_routes(code, source)
-    return code
+    return contexts
 
 
-def locate(code: Code, file: str | None, name: str, seen: frozenset = frozenset()):
+def class_members(node: ast.ClassDef) -> dict[str, ast.AST]:
+    """Methods of a class and its aliases such as ``require_db = db``, by name."""
+    found: dict[str, ast.AST] = {}
+    for item in node.body:
+        if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
+            found[item.name] = item
+        elif isinstance(item, ast.Assign):
+            found.update({target.id: item for target in item.targets if isinstance(target, ast.Name)})
+    return found
+
+
+def locate(
+    code: Code, file: str | None, name: str, seen: frozenset = frozenset()
+) -> tuple[str, str, ast.AST] | None:
     """Find a module-level name as ``file`` sees it and return its defining file, symbol and node.
 
     Follow imports from other control files. Return None for builtins, other imports and local names."""
@@ -251,22 +272,36 @@ def closure(code: Code, methods: set[str], functions: set[str]) -> dict[str, str
 
     Unique symbols keep their names when they move. A shadowed module-level name gets a
     label for each owner, so independent helpers with the same name are all compared."""
-    definitions: dict[str, dict[tuple[str, str] | None, tuple[str, set[str]]]] = defaultdict(dict)
-    pending = [("method", name, None) for name in methods] + [("rule", name, None) for name in functions]
+    definitions = reached(code, methods, functions)
+    symbol_scopes: dict[str, set[str]] = defaultdict(set)
+    for variants in definitions.values():
+        for scope, symbol in filter(None, variants):
+            symbol_scopes[symbol].add(scope)
+    found = {}
+    for label, variants in definitions.items():
+        ambiguous = len(variants) > 1
+        for binding, (body, callers) in variants.items():
+            if binding is not None:
+                scope, symbol = binding
+                if ambiguous or len(symbol_scopes[symbol]) > 1:
+                    # Identical helper bodies can still read different file-local definitions.
+                    body = f"{scope_label(code, scope)}::{symbol}\n{body}"
+            if ambiguous:
+                found.update({f"{label} ({scope_label(code, caller)})": body for caller in callers})
+            else:
+                found[label] = body
+    return found
+
+
+def reached(code: Code, methods: set[str], functions: set[str]) -> dict[str, Variants]:
+    """Label -> every definition of that name the call graph reaches, with the files that call it."""
+    definitions: dict[str, Variants] = defaultdict(dict)
+    pending: list[Reference] = [("method", name, None) for name in methods]
+    pending += [("rule", name, None) for name in functions]
     while pending:
         kind, name, file = pending.pop()
         label = {"method": f"Context.{name}", "module": name, "rule": f"{name} (rule files)"}[kind]
-        scope = code.context_file
-        binding = None
-        if kind == "method":
-            nodes = [code.methods[name]] if name in code.methods else []
-            scope = code.hook_files.get(name, scope)
-        elif kind == "module":
-            scope, symbol, node = locate(code, file, name)
-            binding = scope, symbol
-            nodes = [node]
-        else:
-            nodes = code.rule_functions.get(name, [])
+        scope, binding, nodes = definition_of(code, kind, name, file)
         variants = definitions[label]
         if binding in variants:
             if file is not None:
@@ -281,27 +316,20 @@ def closure(code: Code, methods: set[str], functions: set[str]) -> dict[str, str
         variants[binding] = (body, {file} if file is not None else set())
         for node in nodes:
             pending += references(code, kind, node, scope)
-    symbol_scopes: dict[str, set[str]] = defaultdict(set)
-    for variants in definitions.values():
-        for binding in variants:
-            if binding is not None:
-                scope, symbol = binding
-                symbol_scopes[symbol].add(scope)
-    found = {}
-    for label, variants in definitions.items():
-        ambiguous = len(variants) > 1
-        for binding, (body, callers) in variants.items():
-            if binding is not None:
-                scope, symbol = binding
-                if ambiguous or len(symbol_scopes[symbol]) > 1:
-                    # Identical helper bodies can still read different file-local definitions.
-                    body = f"{scope_label(code, scope)}::{symbol}\n{body}"
-            if ambiguous:
-                for caller in callers:
-                    found[f"{label} ({scope_label(code, caller)})"] = body
-            else:
-                found[label] = body
-    return found
+    return definitions
+
+
+def definition_of(
+    code: Code, kind: str, name: str, file: str | None
+) -> tuple[str | None, Binding | None, list[ast.AST | str]]:
+    """(file whose names the definition sees, its (file, symbol) if module-level, its syntax trees)."""
+    if kind == "module":
+        scope, symbol, node = locate(code, file, name)
+        return scope, (scope, symbol), [node]
+    if kind == "method":
+        nodes = [code.methods[name]] if name in code.methods else []
+        return code.hook_files.get(name, code.context_file), None, nodes
+    return code.context_file, None, code.rule_functions.get(name, [])
 
 
 def referenced_globals(node: ast.AST) -> set[str] | None:

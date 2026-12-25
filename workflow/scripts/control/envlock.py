@@ -17,12 +17,17 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
 
 from control.config import ConfigError
 from control.modules import RESERVED_ENVS, environment_index
 from control.smoke import find_prefix
+
+if TYPE_CHECKING:
+    from packaging.version import Version
+
 
 NOT_RULE_ENVIRONMENTS = set(RESERVED_ENVS)
 
@@ -118,7 +123,7 @@ def pinned_versions(text: str) -> dict[str, str]:
     return versions
 
 
-def _version(text: str):
+def _version(text: str) -> Version | None:
     from packaging.version import InvalidVersion, Version
 
     try:

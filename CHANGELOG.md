@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+No method change and no change to any result.
+
+- **Fixed: `scripts/generate_error_docs.py --check` and `scripts/generate_status_schema.py --check` checked
+  nothing.** They ignored `--check`, rewrote the page and returned 0, so the two steps of `scripts/check.py`
+  passed with a stale page. They now compare and return 1 (`tests/test_generated_page.py`).
+- **`extend --from-run` ignores type annotations when it compares the routing code of two releases**, as it
+  already ignores comments, docstrings and layout. A default value still counts as a change.
+- Refactoring: the control code is split into shorter functions, one per command or check, with typed
+  signatures. `control/status.py` keeps its public names; its record readers are now in
+  `control/run_records.py`, its decision table in `control/next_step.py` and its text report in
+  `control/status_text.py`. `control/layout_import.py` keeps the options and the project writer;
+  `control/layout_file.py` reads the layout and `control/layout_scan.py` checks the earlier run.
+
 ## 0.1.0-alpha.2 — first release archived on Zenodo
 
 No method change and no change to any result. Documentation and metadata only:

@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import gzip
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from control.config import ConfigError, imported_membership_error
 from control.import_products import (
@@ -32,7 +33,7 @@ def _flag(name: str) -> str:
     return "--" + name.replace("_", "-")
 
 
-def _fail(message: str) -> None:
+def _fail(message: str) -> NoReturn:
     raise ConfigError(message, code=CODE)
 
 
@@ -43,7 +44,7 @@ def _existing(path: Any, flag: str) -> Path:
     return resolved
 
 
-def _some(ids) -> str:
+def _some(ids: Iterable[str]) -> str:
     listed = sorted(ids)
     more = f" (and {len(listed) - 5} more)" if len(listed) > 5 else ""
     return ", ".join(listed[:5]) + more
@@ -107,8 +108,22 @@ def collect(args: Any) -> dict[str, Any] | None:
         _fail(f"{used} needs --catalog: the matrices are checked against the catalog's sequence ids")
     catalog = _existing(given[CATALOG_ROLE], "--catalog")
     expected = set(catalog_ids(catalog))
-    products: dict[str, Any] = {CATALOG_ROLE: catalog, "imports": {}, "samples": []}
+    matrices = _given_matrices(given)
+    imports, samples = _checked_matrices(matrices, expected)
+    if bool(given[MEMBER_ROLE]) != bool(given[CLUSTER_ROLE]):
+        _fail("--members and --clusters are given together or not at all")
+    if given[CLUSTER_ROLE]:
+        if not matrices:
+            _fail("--members/--clusters are imported together with the four abundance matrices")
+        # An import layout names its manifest's id column and checks it itself (control.layout_scan), so
+        # it passes None.
+        id_column = getattr(args, "members_id_column", "joint_id")
+        imports |= _checked_members(given, expected, id_column)
+    return {CATALOG_ROLE: catalog, "imports": imports, "samples": samples}
 
+
+def _given_matrices(given: dict[str, Any]) -> dict[str, Any]:
+    """Role -> file of the four matrices, from their own flags or from --abundance-dir; empty for none."""
     matrices = {name: given[name] for name in MATRICES if given[name]}
     if given["abundance_dir"]:
         if matrices:
@@ -121,6 +136,12 @@ def collect(args: Any) -> dict[str, Any] | None:
     if matrices and len(matrices) != len(MATRICES):
         absent = ", ".join(_flag(name) for name in MATRICES if name not in matrices)
         _fail(f"Abundance matrices are imported all four or none; missing {absent}")
+    return matrices
+
+
+def _checked_matrices(matrices: dict[str, Any], expected: set[str]) -> tuple[dict[str, Path], list[str]]:
+    """(role -> file, sample columns); every matrix has the catalog's ids and the same columns."""
+    imports: dict[str, Path] = {}
     first: tuple[Path, list[str]] | None = None
     for name in MATRICES if matrices else ():
         path = _existing(matrices[name], _flag(name))
@@ -132,29 +153,21 @@ def collect(args: Any) -> dict[str, Any] | None:
             odd = set(samples) ^ set(first[1])
             detail = f"differing: {_some(odd)}" if odd else "same names, different order"
             _fail(f"{path}: sample columns differ from {first[0]} ({detail})")
-        products["imports"][name] = path
-    if first:
-        products["samples"] = first[1]
+        imports[name] = path
+    return imports, first[1] if first else []
 
-    if bool(given[MEMBER_ROLE]) != bool(given[CLUSTER_ROLE]):
-        _fail("--members and --clusters are given together or not at all")
-    if given[CLUSTER_ROLE]:
-        if not matrices:
-            _fail("--members/--clusters are imported together with the four abundance matrices")
-        members = _existing(given[MEMBER_ROLE], "--members")
-        clusters = _existing(given[CLUSTER_ROLE], "--clusters")
-        with open(clusters) as handle:
-            representatives = [line.rstrip("\r\n").split("\t")[0] for line in handle if line.strip()]
-        _compare_ids(clusters, representatives, expected, "cluster representatives")
-        # The catalog's own membership rules, the ones the summary applies (audit V54). An import layout
-        # names its manifest's id column and checks it itself (control.layout_import), so it passes None.
-        id_column = getattr(args, "members_id_column", "joint_id")
-        message = imported_membership_error(members, clusters, id_column) if id_column else None
-        if message:
-            raise ConfigError(message, code="CFG021")
-        products["imports"][MEMBER_ROLE] = members
-        products["imports"][CLUSTER_ROLE] = clusters
-    return products
+
+def _checked_members(given: dict[str, Any], expected: set[str], id_column: str | None) -> dict[str, Path]:
+    members = _existing(given[MEMBER_ROLE], "--members")
+    clusters = _existing(given[CLUSTER_ROLE], "--clusters")
+    with open(clusters) as handle:
+        representatives = [line.rstrip("\r\n").split("\t")[0] for line in handle if line.strip()]
+    _compare_ids(clusters, representatives, expected, "cluster representatives")
+    # The catalog's own membership rules, the ones the summary applies (audit V54).
+    message = imported_membership_error(members, clusters, id_column) if id_column else None
+    if message:
+        raise ConfigError(message, code="CFG021")
+    return {MEMBER_ROLE: members, CLUSTER_ROLE: clusters}
 
 
 def apply(recipe: dict[str, Any], products: dict[str, Any]) -> dict[str, Any]:

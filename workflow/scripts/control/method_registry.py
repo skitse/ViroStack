@@ -1,22 +1,30 @@
 """Gather published software labels and citation metadata from module owners."""
 
+from __future__ import annotations
+
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from control.modules import describe, module_dirs
 
 
-def manifest_paragraph(filename):
+def manifest_paragraph(filename: str | Path) -> Callable[..., str | None]:
     """Use the same module-owned paragraph in installed and archived releases."""
     owner = describe(Path(filename).resolve().parent)
     text = None if owner.get("method_paragraph") is False else owner["methods"].strip()
 
-    def paragraph(settings, named, run, source_run=None):
+    def paragraph(
+        settings: dict, named: Callable[[str], str], run: Any, source_run: Path | None = None
+    ) -> str | None:
         return text
 
     return paragraph
 
 
-def load_method_registry(repo):
+def load_method_registry(
+    repo: str | Path,
+) -> tuple[dict[str, tuple], dict[str, str], dict[str, str], dict[str, list[str]], str | None]:
     ordered, citations, prefixes, extras, protocol = {}, {}, {}, {}, None
     seen = set()
     for directory in module_dirs(repo):

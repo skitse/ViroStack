@@ -21,9 +21,11 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
-from control.identity import IdentityError, atomic_json, digest, file_hash, now
+from control.identity import IdentityError, atomic_json, digest, now
 from control.modules import is_environment_file
 
 LOCK_NAME = "virostack.lock"
@@ -252,7 +254,12 @@ def warn_snakemake(lock: dict, path: Path) -> None:
         )
 
 
-def dispatch(repo: Path, argv: list[str], executable: str = sys.executable, execv=os.execv) -> Path | None:
+def dispatch(
+    repo: Path,
+    argv: list[str],
+    executable: str = sys.executable,
+    execv: Callable[[str, list[str]], Any] = os.execv,
+) -> Path | None:
     """Hand a locked project's command to its locked release; return when this process goes on.
 
     Returns the lock file in force (None without one). A checkout is replaced by the locked
@@ -569,7 +576,7 @@ def changed_files(old: dict[str, str], new: dict[str, str], owners: dict[str, se
 
 
 def upgrade_report(
-    repo: Path, config: Path, lock_path: Path, lock: dict, locked: Path, *, require_compatible=False
+    repo: Path, config: Path, lock_path: Path, lock: dict, locked: Path, *, require_compatible: bool = False
 ) -> list[str]:
     """What changes for new runs when the project moves from its locked release to ``repo``."""
     repo, config = Path(repo).resolve(), Path(config).resolve()

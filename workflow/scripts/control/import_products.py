@@ -1,6 +1,9 @@
 """Translate legacy import keys into versioned data kinds and named file roles."""
 
+from __future__ import annotations
+
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -15,7 +18,7 @@ _RECIPE_TARGET_FIELD = "legacy_import_target"
 _CANDIDATE_READER_FIELD = "legacy_import_candidate_reader"
 
 
-def product_key(binding):
+def product_key(binding: dict[str, str]) -> tuple[str, str]:
     return binding["kind"], binding["role"]
 
 
@@ -51,6 +54,6 @@ NO_MAGS_MODULES = {
 }
 
 
-def by_kind_role(values):
+def by_kind_role(values: dict[str, Any]) -> dict[tuple[str, str], Any]:
     """Index known legacy aliases by (versioned kind, role), without changing file values."""
     return {KEY_BY_ALIAS[alias]: value for alias, value in values.items() if alias in KEY_BY_ALIAS}

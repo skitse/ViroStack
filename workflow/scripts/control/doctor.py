@@ -13,6 +13,7 @@ import platform
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -116,7 +117,7 @@ def check_snakemake() -> Finding:
     return Finding(OK, "snakemake", installed)
 
 
-def check_conda(runner=subprocess.run) -> Finding:
+def check_conda(runner: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> Finding:
     executable = shutil.which("conda")
     if not executable:
         return Finding(

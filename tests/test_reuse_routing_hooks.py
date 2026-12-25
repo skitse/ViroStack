@@ -58,6 +58,16 @@ def test_changed_hook_body_refuses_reuse(tmp_path):
     assert "Context.report_path" in routing_differences(old, new, CALL)
 
 
+def test_type_annotations_are_not_a_change_but_defaults_are(tmp_path):
+    plain, typed, other = tmp_path / "plain", tmp_path / "typed", tmp_path / "other"
+    method = "class Context:\n    def report_path({}:\n        return kind\n"
+    config(plain, method.format('self, kind="a")'))
+    config(typed, method.format('self, kind: str = "a") -> str'))
+    config(other, method.format('self, kind: str = "b") -> str'))
+    assert routing_differences(plain, typed, CALL) == []
+    assert routing_differences(plain, other, CALL) == ["Context.report_path"]
+
+
 def test_extracted_hook_follows_its_imported_control_function(tmp_path):
     old, new = repositories(tmp_path, new_value="new.tsv")
     assert routing_differences(old, new, CALL) == ["artifact"]

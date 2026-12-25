@@ -28,7 +28,7 @@ import uuid
 from pathlib import Path
 
 from control.identity import IdentityError, atomic_json, file_hash, now
-from control.stages import module_of_target
+from control.stages import Stages, module_of_target
 from control.run_records import (
     host_name,
     inspect_guard,
@@ -55,7 +55,7 @@ SCOPE = (
 )
 
 
-def record_targets(run: Path, attempt: str, stages, targets: list[str], enabled: list[str]) -> Path:
+def record_targets(run: Path, attempt: str, stages: Stages, targets: list[str], enabled: list[str]) -> Path:
     """Write the attempt's stage targets (the Snakefile calls this right after the attempt begins)."""
     run = Path(run)
     own: dict[str, list[str]] = {name: [] for name in enabled}

@@ -6,6 +6,7 @@ import io
 import json
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
@@ -14,14 +15,18 @@ if __package__ in {None, ""}:
 from control.identity import IdentityError, atomic_json, digest, file_hash
 from control.modules import discover
 
+if TYPE_CHECKING:
+    from control.config import Context
+
+
 REPO = Path(__file__).resolve().parents[3]
 
 
-def _setting_name(value):
+def _setting_name(value: Any) -> bool:
     return isinstance(value, str) and all(part.isidentifier() for part in value.split("."))
 
 
-def _valid_script(entry):
+def _valid_script(entry: Any) -> bool:
     if (
         not isinstance(entry, dict)
         or not {"setting"} <= entry.keys() <= {"setting", "required", "when"}
@@ -39,7 +44,7 @@ def _valid_script(entry):
     )
 
 
-def snapshot_asset_specs(repo):
+def snapshot_asset_specs(repo: str | Path) -> list[tuple[int, str, list[dict]]]:
     """Read the registered owner paths in their original snapshot order."""
     specs, orders = [], set()
     for module in discover(Path(repo)):
@@ -62,7 +67,7 @@ def snapshot_asset_specs(repo):
     return sorted(specs)
 
 
-def _setting(values, name, *, required=False):
+def _setting(values: Any, name: str, *, required: bool = False) -> Any:
     for part in name.split("."):
         if not isinstance(values, dict):
             return None
@@ -70,7 +75,7 @@ def _setting(values, name, *, required=False):
     return values
 
 
-def asset_candidates(ctx):
+def asset_candidates(ctx: Context) -> list[Any]:
     """Collect eligible source paths, using installed metadata for older releases."""
     repo = Path(ctx.repo).resolve()
     specs = snapshot_asset_specs(repo)
@@ -97,7 +102,7 @@ def asset_candidates(ctx):
     return candidates
 
 
-def source_assets(ctx):
+def source_assets(ctx: Context) -> dict[str, dict[str, str]]:
     """Bind the entire local source directory, including non-Python dependencies."""
     candidates = asset_candidates(ctx)
     directories = {}
@@ -118,7 +123,7 @@ def source_assets(ctx):
     return directories
 
 
-def asset_members(root):
+def asset_members(root: str | Path) -> dict[str, str]:
     root = Path(root)
     if not root.is_dir():
         raise IdentityError(f"External source directory missing: {root}", code="SNP001")
@@ -136,7 +141,7 @@ def asset_members(root):
     return files
 
 
-def freeze_configuration(ctx):
+def freeze_configuration(ctx: Context) -> Path:
     effective = json.loads(json.dumps(ctx.config))
     sample_stream = io.StringIO()
     fields = sorted({field for row in ctx.sample_rows.values() for field in row} | {"sample"})
@@ -188,7 +193,7 @@ def freeze_configuration(ctx):
         raise
 
 
-def verify_configuration(source):
+def verify_configuration(source: str | Path) -> dict:
     source = Path(source).resolve()
     try:
         record = json.loads((source.parent / "configuration.json").read_text())

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import platform
 import re
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -237,7 +238,13 @@ def redact_text(text: str) -> str:
     return "\n".join(redact(line) for line in text.splitlines()) + "\n"
 
 
-def create_case(project, run, case=None, repo=None, scheduler=None) -> Path:
+def create_case(
+    project: Path,
+    run: Path,
+    case: str | None = None,
+    repo: Path | None = None,
+    scheduler: Callable[[list[str]], dict[str, str]] | None = None,
+) -> Path:
     """Write PROJECT/support/CASE with exactly the files in BUNDLE_FILES; returns the directory."""
     run = Path(run).resolve()
     report = build_report(run, scheduler=scheduler)

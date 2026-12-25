@@ -11,7 +11,9 @@ Anything else is a new run (``extend --from-run``).
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from control.identity import APPEND_RECORD, APPEND_REQUEST, IdentityError, atomic_json, file_hash, now
 from control.run_records import (
@@ -23,6 +25,10 @@ from control.run_records import (
     refusal,
 )
 
+if TYPE_CHECKING:
+    from control.config import Context
+
+
 REQUEST = APPEND_REQUEST
 RECORD = APPEND_RECORD
 PROTECTED = "protected-products.json"
@@ -30,7 +36,7 @@ GLOBAL_KEYS = ("assay", "project", "run", "reuse")
 EXTEND = "python scripts/pipeline.py extend --from-run RUN --config CONFIG --output NEW.yaml --run NEW_RUN"
 
 
-def compare_effective(recorded: dict, ctx) -> tuple[list[str], list[str]]:
+def compare_effective(recorded: dict, ctx: Context) -> tuple[list[str], list[str]]:
     """(newly enabled modules, reasons the change is not purely additive) against a recorded run."""
     current = json.loads(json.dumps(ctx.config))
     reasons = [f"{key} differs" for key in GLOBAL_KEYS if recorded.get(key) != current.get(key)]
@@ -52,7 +58,7 @@ def compare_effective(recorded: dict, ctx) -> tuple[list[str], list[str]]:
     return sorted(after - before), reasons
 
 
-def refuse_changed_resume(run: Path, ctx) -> None:
+def refuse_changed_resume(run: Path, ctx: Context) -> None:
     """``run``/``resume`` on an existing run: the effective configuration must equal the recorded one."""
     attempts = list_attempts(run, inspect_guard(run))
     recorded = effective_config(run, attempts[-1]) if attempts else None
@@ -108,7 +114,7 @@ def check_state(run: Path) -> dict:
     return {"record": record, "latest": attempts[-1]}
 
 
-def request_append(ctx, release: Path) -> list[str]:
+def request_append(ctx: Context, release: Path) -> list[str]:
     """Check an append and write its request; returns the newly enabled modules."""
     run = Path(ctx.run)
     state = check_state(run)
@@ -138,7 +144,7 @@ def request_append(ctx, release: Path) -> list[str]:
     return added
 
 
-def _subset(old, new) -> bool:
+def _subset(old: dict | list, new: Any) -> bool:
     if isinstance(old, dict):
         return isinstance(new, dict) and all(key in new and new[key] == value for key, value in old.items())
     return isinstance(new, list) and all(item in new for item in old)
@@ -181,7 +187,7 @@ def receipts(run: Path) -> dict:
     return (read_json(Path(run) / "provenance/products.json") or {}).get("files", {})
 
 
-def protect_products(run: Path, attempt: str, pending_outputs) -> dict:
+def protect_products(run: Path, attempt: str, pending_outputs: Iterable[Any]) -> dict:
     """Before an append attempt: no scheduled job may write a recorded product, and all match receipts."""
     run = Path(run)
     files = receipts(run)

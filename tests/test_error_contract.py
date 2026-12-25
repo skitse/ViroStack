@@ -55,6 +55,8 @@ NAMES = (
     "sensitivity",
     "export",
     "layout_import",
+    "layout_file",
+    "layout_scan",
     "inspection",
 )
 SCOPE = [CONTROL / f"{name}.py" for name in NAMES]

@@ -10,6 +10,7 @@ import tempfile
 import textwrap
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -164,7 +165,7 @@ def validate(proposed: dict, samples_text: str | None, record: dict, output: Pat
     return candidate
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name.startswith("_"):
         raise AttributeError(name)
     return compatibility_export(REPO, "reuse_write", name)

@@ -27,6 +27,7 @@ from datetime import date
 from pathlib import Path
 
 from control.config import ConfigError
+from control.run_records import read_json
 
 # ``sha256`` is not a term of the RO-Crate 1.1 context; the Workflow Run Crate terms define it.
 CONTEXT = [
@@ -40,13 +41,6 @@ PROFILES = {
     "https://w3id.org/workflowhub/workflow-ro-crate/1.0": ("Workflow RO-Crate", "1.0"),
 }
 NO_LICENCE = "Not stated. The depositor names the licence of these results before publication."
-
-
-def read_json(path: Path) -> dict | None:
-    try:
-        return json.loads(Path(path).read_text())
-    except (OSError, ValueError):
-        return None
 
 
 def attempts(run: Path) -> list[dict]:

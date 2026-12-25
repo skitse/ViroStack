@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Container
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -101,7 +102,7 @@ def load_source(run: Path) -> Source:
     )
 
 
-def completion_problem(source: Source, module: str, usable_empty=()) -> str | None:
+def completion_problem(source: Source, module: str, usable_empty: Container[str] = ()) -> str | None:
     """Why the module is not a completed product of the source run, or None."""
     if module not in source.enabled_modules():
         return f"{module} was not enabled in the source run"
@@ -142,7 +143,15 @@ def verify_product(source: Source, relative: str) -> tuple[Verified | None, str 
     return Verified(relative, path, files[relative]["sha256"], files[relative]["size"]), None
 
 
-def reused_feature_paths(record, module, product, spec, *, repo=None, consumer=None) -> dict[str, str]:
+def reused_feature_paths(
+    record: dict | None,
+    module: str,
+    product: str,
+    spec: dict,
+    *,
+    repo: Path | None = None,
+    consumer: str | None = None,
+) -> dict[str, str]:
     """Verify paired receipts and the requesting consumer's declared feature binding."""
     qualified = f"{module}.{product}"
     disabled = record.get("modules_disabled") if isinstance(record, dict) else None
@@ -151,18 +160,7 @@ def reused_feature_paths(record, module, product, spec, *, repo=None, consumer=N
             f"Enable {module} or import a feature product explicitly; {qualified} has no reuse record"
         )
     pair = FeaturePair(product, spec["table"], spec["status"])
-    origin = record.get("source_run")
-    if not isinstance(origin, str) or not Path(origin).is_absolute():
-        raise ValueError(f"{qualified}: reuse source must name an absolute run path")
-    try:
-        source = load_source(Path(origin))
-    except IdentityError as exc:
-        raise ValueError(f"{qualified}: cannot verify reuse source: {exc}") from exc
-    if digest(source.scientific) != source.run_identity or (source.run_identity, source.release_id) != (
-        record.get("source_run_identity"),
-        record.get("source_release"),
-    ):
-        raise ValueError(f"{qualified}: reused feature source identity or release changed")
+    source = recorded_source(record, qualified)
     if module not in source.enabled_modules():
         raise ValueError(f"{qualified}: feature provider was not enabled in its source run")
     verify_feature_declaration(source, module, product, spec)
@@ -193,18 +191,40 @@ def reused_feature_paths(record, module, product, spec, *, repo=None, consumer=N
                 f"{qualified}: reused feature {key} path or binding differs from its declaration"
             )
         pair_binds = binds
-        verified, error = verify_product(source, relative)
-        if verified is None:
-            raise ValueError(f"{qualified}: cannot verify reused feature {key}: {error}")
-        if not verified.path.is_file():
-            raise ValueError(f"{qualified}: reused feature {key} must be a file")
-        if (entry.get("sha256"), entry.get("bytes")) != (verified.sha256, verified.size):
-            raise ValueError(f"{qualified}: reused feature {key} hash or size differs from its record")
-        paths[key] = str(verified.path)
+        paths[key] = str(verified_entry(source, relative, entry, qualified, f"reused feature {key}"))
     return paths
 
 
-def verify_feature_declaration(source, module, product, spec):
+def recorded_source(record: dict, qualified: str) -> Source:
+    """The source run a reuse record names, with the identity and release it had when it was reused."""
+    origin = record.get("source_run")
+    if not isinstance(origin, str) or not Path(origin).is_absolute():
+        raise ValueError(f"{qualified}: reuse source must name an absolute run path")
+    try:
+        source = load_source(Path(origin))
+    except IdentityError as exc:
+        raise ValueError(f"{qualified}: cannot verify reuse source: {exc}") from exc
+    if digest(source.scientific) != source.run_identity or (source.run_identity, source.release_id) != (
+        record.get("source_run_identity"),
+        record.get("source_release"),
+    ):
+        raise ValueError(f"{qualified}: reused feature source identity or release changed")
+    return source
+
+
+def verified_entry(source: Source, relative: str, entry: dict, qualified: str, what: str) -> Path:
+    """The file of one reuse entry, unchanged since it was recorded."""
+    verified, error = verify_product(source, relative)
+    if verified is None:
+        raise ValueError(f"{qualified}: cannot verify {what}: {error}")
+    if not verified.path.is_file():
+        raise ValueError(f"{qualified}: {what} must be a file")
+    if (entry.get("sha256"), entry.get("bytes")) != (verified.sha256, verified.size):
+        raise ValueError(f"{qualified}: {what} hash or size differs from its record")
+    return verified.path
+
+
+def verify_feature_declaration(source: Source, module: str, product: str, spec: dict) -> None:
     """Do not reinterpret a recorded table after a package upgrade changes its feature fields."""
     qualified = f"{module}.{product}"
     if source.release_dir is None:

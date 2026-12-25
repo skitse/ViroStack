@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import csv
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -82,7 +84,7 @@ def replicate_count(run: Path, context: dict) -> Finding:
     )
 
 
-def audit_modules(repo):
+def audit_modules(repo: str | Path) -> list[tuple[int, Path, dict]]:
     records = []
     root = Path(repo).resolve()
     for directory in module_dirs(root):
@@ -111,12 +113,12 @@ def audit_modules(repo):
     return sorted(records)
 
 
-def audit_checks(repo):
+def audit_checks(repo: str | Path) -> tuple[Callable, ...]:
     records = audit_modules(repo) or audit_modules(Path(__file__).resolve().parents[3])
     return (*(getattr(load_hooks(file), note["check"]) for _, file, note in records), replicate_count)
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "CHECKS":
         return audit_checks(Path(__file__).resolve().parents[3])
     if not name.startswith("_"):

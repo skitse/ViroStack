@@ -1,7 +1,11 @@
 """Shared formatting and saved-table reading for acceptance checks."""
 
+from __future__ import annotations
+
 import csv
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 from control.stage_acceptance import file_entry
 
@@ -9,20 +13,20 @@ PASS, FAIL, SKIP = "PASS", "FAIL", "SKIP"
 EXAMPLES = 5
 
 
-def rows_of(path):
+def rows_of(path: str | Path) -> tuple[list[dict[str, str]], list[str]]:
     with Path(path).open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle, delimiter="\t")
         return list(reader), list(reader.fieldnames or [])
 
 
-def number(text):
+def number(text: str | None) -> float | None:
     try:
         return float(text)
     except (TypeError, ValueError):
         return None
 
 
-def result(check, module, state, detail, examples=()):
+def result(check: str, module: str, state: str, detail: str, examples: Iterable[str] = ()) -> dict[str, Any]:
     examples = list(examples)
     item = {"check": check, "module": module, "state": state, "detail": detail}
     if examples:
@@ -31,7 +35,9 @@ def result(check, module, state, detail, examples=()):
     return item
 
 
-def module_table(run, module, relative):
+def module_table(
+    run: Any, module: str, relative: str
+) -> tuple[list[dict[str, str]] | None, list[str] | None, tuple[str, str] | None]:
     """(rows, fields, None) or (None, None, (state, why)) for a table of an enabled module."""
     if not run.enabled(module):
         return None, None, (SKIP, f"{module} is not enabled")
@@ -42,7 +48,7 @@ def module_table(run, module, relative):
     return rows, fields, None
 
 
-def checked_output(run, path, entry=None):
+def checked_output(run: Any, path: Path, entry: dict | None = None) -> dict:
     """Verify a published file with its receipt, or an in-run file outside results/."""
     relative = path.relative_to(run.run)
     covered = relative.parts[0] == "results"

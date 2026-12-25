@@ -16,10 +16,16 @@ from __future__ import annotations
 import hashlib
 import re
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from control.config import ConfigError
 from control.statcache import StatCache
+
+if TYPE_CHECKING:
+    from control.config import Context
+
 
 INTAKE_DIR = ".workflow/intake"
 SAMPLED_NAMES = 1000
@@ -70,7 +76,9 @@ class StrideSample:
         if first < end:
             text = self.partial + data
             wanted = range(first, end, step)
-            for number, line in zip(wanted, line_starts(text, newlines, [n - start for n in wanted])):
+            for number, line in zip(
+                wanted, line_starts(text, newlines, [n - start for n in wanted]), strict=True
+            ):
                 record = number // 4
                 if record % self.stride:
                     continue
@@ -83,7 +91,7 @@ class StrideSample:
         return newlines
 
 
-def line_starts(text: bytes, newlines: int, numbers: list[int]):
+def line_starts(text: bytes, newlines: int, numbers: list[int]) -> Iterator[bytes]:
     """The lines ``numbers`` (ascending, 0-based) of ``text``, which holds ``newlines`` newlines.
 
     Many lines are cut by one split; a few are found by jumping to their estimated offset, so a
@@ -187,7 +195,7 @@ def summarize(
     tail: bytes,
     total: int,
     lines: int,
-    md5,
+    md5: hashlib._Hash,
     spread: dict[int, bytes] | None = None,
 ) -> dict:
     head_lines = bytes(head).split(b"\n")[: 4 * SAMPLED_NAMES]
@@ -236,6 +244,7 @@ def file_facts(sample: str, path: Path, want_md5: bool, cache: StatCache) -> dic
 
 
 def pair_problems(sample: str, first: tuple[Path, dict], second: tuple[Path, dict]) -> list[ConfigError]:
+    """The first way in which two read files are not a pair, as a list of at most one error."""
     (path1, facts1), (path2, facts2) = first, second
     if facts1["records"] != facts2["records"]:
         message = (
@@ -243,13 +252,27 @@ def pair_problems(sample: str, first: tuple[Path, dict], second: tuple[Path, dic
             f"({path1} vs {path2}); lost or truncated reads"
         )
         return [ConfigError(message, code="INT002")]
+    marker = mate_marker_problem(sample, first, second)
+    if marker is not None:
+        return [marker]
+    for record, name1, name2 in compared_names(facts1, facts2):
+        if name1 != name2:
+            return [mismatch(sample, path1, path2, record, name1, name2)]
+    return []
+
+
+def mate_marker_problem(
+    sample: str, first: tuple[Path, dict], second: tuple[Path, dict]
+) -> ConfigError | None:
+    """Mate numbers in the read names that contradict the column the file is listed in."""
+    (path1, facts1), (path2, facts2) = first, second
     mates1, mates2 = facts1["mates"], facts2["mates"]
     if "2" in mates1 and "1" not in mates1 and "1" in mates2 and "2" not in mates2:
         message = (
             f"sample {sample}: read1 carries mate 2 and read2 mate 1 in every sampled record; "
             f"the files look swapped ({path1}, {path2})"
         )
-        return [ConfigError(message, code="INT003")]
+        return ConfigError(message, code="INT003")
     for key, path, mates, wrong in (("read1", path1, mates1, "2"), ("read2", path2, mates2, "1")):
         if wrong in mates:
             right = "1" if wrong == "2" else "2"
@@ -257,21 +280,24 @@ def pair_problems(sample: str, first: tuple[Path, dict], second: tuple[Path, dic
                 f"sample {sample}: {key} {path} carries a mate-{wrong} marker at record {mates[wrong]}, "
                 f"but {key} must hold mate {right} (a swapped, repeated or interleaved file)"
             )
-            return [ConfigError(message, code="INT003")]
-    for index, (name1, name2) in enumerate(zip(facts1["head"], facts2["head"]), start=1):
-        if name1 != name2:
-            return [mismatch(sample, path1, path2, index, name1, name2)]
+            return ConfigError(message, code="INT003")
+    return None
+
+
+def compared_names(facts1: dict, facts2: dict) -> Iterator[tuple[int, str, str]]:
+    """(record number, read1 name, read2 name) of every record sampled in both files, in file order
+    within the head, the spread and the tail."""
+    for index, (name1, name2) in enumerate(zip(facts1["head"], facts2["head"], strict=False), start=1):
+        yield index, name1, name2
     spread1, spread2 = facts1["spread"], facts2["spread"]
     for record in sorted(set(spread1) & set(spread2), key=int):
-        if spread1[record] != spread2[record]:
-            return [mismatch(sample, path1, path2, int(record), spread1[record], spread2[record])]
+        yield int(record), spread1[record], spread2[record]
     count = min(len(facts1["tail"]), len(facts2["tail"]))
-    start = facts1["records"] - count + 1
-    pairs = zip(facts1["tail"][-count:], facts2["tail"][-count:]) if count else []
-    for index, (name1, name2) in enumerate(pairs, start=start):
-        if name1 != name2:
-            return [mismatch(sample, path1, path2, index, name1, name2)]
-    return []
+    if count:
+        start = facts1["records"] - count + 1
+        tails = zip(facts1["tail"][-count:], facts2["tail"][-count:], strict=True)
+        for index, (name1, name2) in enumerate(tails, start=start):
+            yield index, name1, name2
 
 
 def mismatch(sample: str, path1: Path, path2: Path, index: int, name1: str, name2: str) -> ConfigError:
@@ -305,7 +331,7 @@ def check_sample(sample: str, row: dict, cache: StatCache) -> list[ConfigError]:
     return problems
 
 
-def intake_errors(ctx) -> list[ConfigError]:
+def intake_errors(ctx: Context) -> list[ConfigError]:
     """Problems in the paired reads the enabled modules consume; existing files only."""
     cache = StatCache(Path(ctx.project) / INTAKE_DIR)
     used = {Path(item) for item in ctx.input_paths}

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from control.config import ConfigError
 from control.modules import describe
@@ -31,7 +31,14 @@ class RetainedFeatureInputs:
         return json.dumps({"files": self.files, "table": self.table, "status": self.status}, sort_keys=True)
 
 
-def _files(manifest, namespace, capability, product, settings, module):
+def _files(
+    manifest: dict,
+    namespace: str,
+    capability: str,
+    product: str,
+    settings: Callable[[str], dict] | None,
+    module: str,
+) -> dict[str, str] | None:
     retained = manifest.get(namespace, {})
     if not isinstance(retained, dict):
         raise ValueError(f"{namespace} must be keyed by capability")
@@ -63,7 +70,9 @@ def _files(manifest, namespace, capability, product, settings, module):
     return {role: stable_path(path, relative=True) for role, path in contract["files"].items()}
 
 
-def _select_provider(ctx, kind, capability, roles, *, optional=False):
+def _select_provider(
+    ctx: Context, kind: str, capability: str, roles: Sequence[str], *, optional: bool = False
+) -> tuple[Any, dict[str, str]] | None:
     namespace = "retained_feature_inputs" if kind == FEATURE_TYPE else "retained_product_inputs"
     candidates, paths = [], {}
     manifests = {}
@@ -105,7 +114,7 @@ def bind_retained_product(
         raise ConfigError(str(exc), code="CFG006") from exc
 
 
-def bind_retained_sample_files(ctx: Context, capability: str, role: str):
+def bind_retained_sample_files(ctx: Context, capability: str, role: str) -> dict[str, Any]:
     """Bind the ordered sample files from one declared status producer."""
     try:
         product, paths = _select_provider(ctx, "status@1", capability, (role,))

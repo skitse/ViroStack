@@ -18,6 +18,8 @@ import importlib.util
 import re
 import sys
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 
 from lib.legacy_routing import route_for_method
 
@@ -47,7 +49,7 @@ SAMPLE_FALLBACKS = {"candidates": ("viral_candidates", "viral_candidates")}
 
 
 @functools.lru_cache(maxsize=4)
-def module_map(repo: str):
+def module_map(repo: str) -> ModuleType:
     """``scripts/module_map.py`` of the checkout ``repo``, loaded once."""
     path = Path(repo) / "scripts/module_map.py"
     spec = importlib.util.spec_from_file_location("module_map", path)
@@ -117,7 +119,7 @@ def setting_differences(old: object, new: object, project: Path, path: tuple[str
     if isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
         return [
             text
-            for index, (a, b) in enumerate(zip(old, new))
+            for index, (a, b) in enumerate(zip(old, new, strict=True))
             for text in setting_differences(a, b, project, (*path, str(index)))
         ]
     if old == new:
@@ -291,7 +293,7 @@ def environment_parts(relative: str) -> tuple[str, str] | None:
     return directory, base.split(".", 1)[0]
 
 
-def unresolved_kinds(entry) -> set[str]:
+def unresolved_kinds(entry: Any) -> set[str]:
     return {
         item.split("(", 1)[0].removeprefix("CTX.") for item in entry.unresolved if item.startswith("CTX.")
     }

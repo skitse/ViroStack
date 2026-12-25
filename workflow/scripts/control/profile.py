@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import shlex
 from pathlib import Path
+from typing import Any
+
 import yaml
 
 from control.identity import IdentityError, file_hash
@@ -17,14 +19,15 @@ ADAPTERS = {
 }
 
 
-def adapter_commands(python, release):
+def adapter_commands(python: str | Path, release: str | Path) -> tuple[str, str, str]:
     release = Path(release)
     submit = shlex.join([str(python), str(release / "profiles/slurm-generic/submit.py")])
     status = shlex.join(["bash", str(release / "profiles/slurm-generic/status-sacct.sh")])
     return submit, status, str(release / "profiles/slurm-generic/jobscript.sh")
 
 
-def verify_profile(profile, release):
+def verify_profile(profile: str | Path, release: str | Path) -> bool:
+    """Whether the profile is a cluster-generic one bound to ``release``; PRF001/PRF003 when it is broken."""
     profile = Path(profile).resolve()
     config_path = profile / "config.yaml" if profile.is_dir() else profile
     try:
@@ -35,16 +38,33 @@ def verify_profile(profile, release):
         raise IdentityError("Execution profile must be a mapping", code="PRF001")
     if config.get("executor") != "cluster-generic":
         return False
-    directory = config_path.parent
     if config_path.name != "config.yaml":
         raise IdentityError("Bound cluster-generic profile must be config.yaml", code="PRF003")
+    binding = _binding(config_path.parent)
+    release = Path(release).resolve()
+    _check_binding(binding, release)
+    submit, status, jobscript = adapter_commands(binding["python"], release)
+    if (
+        config.get("cluster-generic-submit-cmd") != submit
+        or config.get("cluster-generic-status-cmd") != status
+        or config.get("cluster-generic-cancel-cmd") != "scancel"
+        or config.get("jobscript") != jobscript
+    ):
+        raise IdentityError("Cluster-generic commands differ from the bound adapter", code="PRF003")
+    return True
+
+
+def _binding(directory: Path) -> dict:
     try:
-        binding = json.loads((directory / "profile-binding.json").read_text())
+        return json.loads((directory / "profile-binding.json").read_text())
     except (OSError, ValueError) as exc:
         raise IdentityError(
             "Cluster-generic profile is missing a valid release binding", code="PRF003"
         ) from exc
-    release = Path(release).resolve()
+
+
+def _check_binding(binding: dict, release: Path) -> None:
+    """The binding names this release, its adapter files unchanged, and an absolute Python."""
     record = verify_release(release)
     if (
         binding.get("schema_version") != 1
@@ -64,18 +84,11 @@ def verify_profile(profile, release):
     python = binding.get("python")
     if not isinstance(python, str) or not Path(python).is_absolute():
         raise IdentityError("Cluster-generic profile needs an absolute controller Python", code="PRF003")
-    submit, status, jobscript = adapter_commands(python, release)
-    if (
-        config.get("cluster-generic-submit-cmd") != submit
-        or config.get("cluster-generic-status-cmd") != status
-        or config.get("cluster-generic-cancel-cmd") != "scancel"
-        or config.get("jobscript") != jobscript
-    ):
-        raise IdentityError("Cluster-generic commands differ from the bound adapter", code="PRF003")
-    return True
 
 
-def verify_effective_adapters(release, effective, effective_jobscript):
+def verify_effective_adapters(
+    release: str | Path, effective: Any, effective_jobscript: str | Path | None
+) -> None:
     """At controller start: the cluster-generic settings Snakemake actually merged use this release's adapters."""
     release = Path(release).resolve()
     submit_cmd = getattr(effective, "submit_cmd", None) or ""

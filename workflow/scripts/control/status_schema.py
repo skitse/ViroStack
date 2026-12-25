@@ -8,6 +8,7 @@ value means, needs ``virostack.status/2``.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 
 from lib.producer_states import PRODUCER_WORDS, producer_state
@@ -101,7 +102,7 @@ ENUMS = {
 OPEN = {"guard.owner", "attempts.latest", "attempts.all[]", "identity", "config_drift", "reuse", "controller"}
 
 
-def module_states_description(example=""):
+def module_states_description(example: str = "") -> str:
     return (
         "Module name -> public state of its `status.json` (`unknown` if none, `unreadable` if it has no "
         "known word): its `state`; for a record from an earlier run that has only `status`, that word "
@@ -320,34 +321,39 @@ def required_children(path: str) -> list[str]:
 
 def validate(report: dict) -> list[str]:
     """Problems of one report against the contract; an empty list means it conforms."""
-    problems: list[str] = []
-
-    def walk(value: object, path: str) -> None:
-        kind = TYPES.get(path)
-        if kind is None:
-            problems.append(f"{path}: not in the contract")
-            return
-        if not type_ok(value, kind):
-            problems.append(f"{path}: expected {kind}, got {type(value).__name__}")
-            return
-        if path in ENUMS and value not in ENUMS[path]:
-            problems.append(f"{path}: {value!r} is not one of {', '.join(ENUMS[path])}")
-        if path in OPEN:
-            return
-        if isinstance(value, dict):
-            for key in required_children(path):
-                if key.rsplit(".", 1)[-1] not in value:
-                    problems.append(f"{key}: missing")
-            for key, item in value.items():
-                walk(item, child(path, key))
-        elif isinstance(value, list):
-            for item in value:
-                walk(item, f"{path}[]")
-
-    walk(report, "")
+    problems = list(_problems(report, ""))
     if report.get("schema") != SCHEMA:
         problems.append(f"schema: expected {SCHEMA}")
     return problems
+
+
+def _problems(value: object, path: str) -> Iterator[str]:
+    """Problems of one value and of everything below it that the contract describes."""
+    kind = TYPES.get(path)
+    if kind is None:
+        yield f"{path}: not in the contract"
+        return
+    if not type_ok(value, kind):
+        yield f"{path}: expected {kind}, got {type(value).__name__}"
+        return
+    if path in ENUMS and value not in ENUMS[path]:
+        yield f"{path}: {value!r} is not one of {', '.join(ENUMS[path])}"
+    if path in OPEN:
+        return
+    if isinstance(value, dict):
+        absent = [key for key in required_children(path) if key.rsplit(".", 1)[-1] not in value]
+        yield from (f"{key}: missing" for key in absent)
+    for item, below in _items(value, path):
+        yield from _problems(item, below)
+
+
+def _items(value: object, path: str) -> list[tuple[object, str]]:
+    """(value, its contract path) of everything directly inside a map or array."""
+    if isinstance(value, dict):
+        return [(item, child(path, key)) for key, item in value.items()]
+    if isinstance(value, list):
+        return [(item, f"{path}[]") for item in value]
+    return []
 
 
 BRIEF_FORMAT = (
@@ -356,11 +362,12 @@ BRIEF_FORMAT = (
 )
 
 
-def module_status_docs(repo=REPO):
+def module_status_docs(repo: Path = REPO) -> tuple[dict[str, str], str]:
     """Read producer descriptions and path examples without affecting runtime status."""
     from control.modules import discover
 
-    meanings, examples = {}, []
+    meanings: dict[str, str] = {}
+    examples = []
     for module in discover(repo):
         name = module["name"]
         section = module.get("status_docs", {})
@@ -372,22 +379,11 @@ def module_status_docs(repo=REPO):
         for word, description in words.items():
             if word not in PRODUCER_WORDS or word in meanings:
                 raise ValueError(f"{name}: unknown or duplicate producer status word {word!r}")
-            if (
-                not isinstance(description, str)
-                or not description.strip()
-                or any(character in description for character in "|\r\n")
-            ):
+            if not _one_line(description):
                 raise ValueError(f"{name}: invalid description of status word {word!r}")
             meanings[word] = f"{name}: {description}"
         paths = section.get("nested_example", [])
-        if not isinstance(paths, list) or any(
-            not isinstance(path, str)
-            or len(PurePosixPath(path).parts) < 2
-            or PurePosixPath(path).is_absolute()
-            or ".." in PurePosixPath(path).parts
-            or any(character in path for character in "`|\\\r\n")
-            for path in paths
-        ):
+        if not isinstance(paths, list) or not all(_nested_path(path) for path in paths):
             raise ValueError(f"{name}: status_docs.nested_example must list relative nested paths")
         if paths:
             examples.append(f"{name}' " + " and ".join(f"`{path}`" for path in paths))
@@ -395,49 +391,93 @@ def module_status_docs(repo=REPO):
     return meanings, example
 
 
-def render_markdown(repo=REPO) -> str:
-    """Render this contract or return an earlier checkout's frozen status documentation."""
-    repo = Path(repo).resolve()
-    meanings, example = module_status_docs(repo)
-    previous = repo / DOCS_PATH
-    if repo != REPO and not meanings and not example and previous.is_file():
-        return previous.read_bytes().decode("utf-8")
-    if missing := PRODUCER_WORDS.keys() - meanings.keys():
-        raise ValueError(f"Missing descriptions of producer status words: {', '.join(sorted(missing))}")
-    lines = [
-        f"# Status report schema (`{SCHEMA}`)",
-        "",
-        "Generated by `python scripts/generate_status_schema.py` from",
-        "`workflow/scripts/control/status_schema.py`; do not edit by hand. A test validates real",
-        "reports against this table and fails when this page is out of date.",
-        "",
-        "```bash",
-        "python scripts/pipeline.py status --run RUN --json            # this schema",
-        "python scripts/pipeline.py status --run RUN --brief           # one line for a chat update",
-        "python scripts/pipeline.py status --run RUN --watch --interval 60   # live line for a terminal",
-        "```",
-        "",
-        "`status` is read-only. Exit code 0 means a report was produced; 2 means `--run` is not a run",
-        "directory (`IDN001`). `--watch` returns when the phase is no longer running/failing: 0 if it",
-        "succeeded, 1 for any other end state, 130 when you press Ctrl-C.",
-        "",
-        "## Versioning",
-        "",
-        f"`schema` is `{SCHEMA}`. Within version 1 fields are only added. Removing or renaming a field, or",
-        "changing what a value means, makes a new version. Read only the fields below; anything else is",
-        "not part of the contract.",
-        "",
+def _one_line(text: object) -> bool:
+    """A non-empty text that fits one cell of a Markdown table."""
+    return isinstance(text, str) and bool(text.strip()) and not any(mark in text for mark in "|\r\n")
+
+
+def _nested_path(path: object) -> bool:
+    """A relative path of at least two parts that can be shown as code."""
+    if not isinstance(path, str) or any(mark in path for mark in "`|\\\r\n"):
+        return False
+    parts = PurePosixPath(path)
+    return len(parts.parts) >= 2 and not parts.is_absolute() and ".." not in parts.parts
+
+
+DOCS_INTRODUCTION = (
+    f"# Status report schema (`{SCHEMA}`)",
+    "",
+    "Generated by `python scripts/generate_status_schema.py` from",
+    "`workflow/scripts/control/status_schema.py`; do not edit by hand. A test validates real",
+    "reports against this table and fails when this page is out of date.",
+    "",
+    "```bash",
+    "python scripts/pipeline.py status --run RUN --json            # this schema",
+    "python scripts/pipeline.py status --run RUN --brief           # one line for a chat update",
+    "python scripts/pipeline.py status --run RUN --watch --interval 60   # live line for a terminal",
+    "```",
+    "",
+    "`status` is read-only. Exit code 0 means a report was produced; 2 means `--run` is not a run",
+    "directory (`IDN001`). `--watch` returns when the phase is no longer running/failing: 0 if it",
+    "succeeded, 1 for any other end state, 130 when you press Ctrl-C.",
+    "",
+    "## Versioning",
+    "",
+    f"`schema` is `{SCHEMA}`. Within version 1 fields are only added. Removing or renaming a field, or",
+    "changing what a value means, makes a new version. Read only the fields below; anything else is",
+    "not part of the contract.",
+    "",
+)
+
+PROGRESS_SECTION = (
+    "## Progress source",
+    "",
+    "Counts come from the newest Snakemake log of the latest attempt",
+    "(`RUN/.snakemake/log/*.snakemake.log`), written by Snakemake itself: `done` and `total` from",
+    "its last `N of M steps (P%) done` line, per-rule totals from its `Job stats` table and per-rule",
+    "`done` from `Finished jobid: N (Rule: NAME)` lines. Before the first finished step `done` is 0",
+    "and `total` is the `Job stats` sum. Scheduler ids come from the executor's own submission line",
+    "(`Job N has been submitted with SLURM jobid S (log: L).` or",
+    "`Submitted job N with external jobid 'S'.`).",
+    "",
+    "The counts cover the jobs this attempt had to run: after `resume`, finished jobs of earlier",
+    "attempts are not counted again. When there is no Snakemake log for the attempt yet (the",
+    "controller is still building the job graph) or it holds neither table nor counter,",
+    "`progress.source` is `none` and the counts are null; the brief line says `steps unknown`.",
+    "",
+)
+
+BRIEF_SECTION = (
+    "## Brief line",
+    "",
+    "`--brief` prints exactly one line, the same text as the `brief` field:",
+    "",
+    "```text",
+    BRIEF_FORMAT,
+    "```",
+    "",
+    "Unknown values print as `steps unknown`, `elapsed -` and `eta -`. `eta` is a linear estimate",
+    "(elapsed / steps done x steps left) and only appears while the run is running or failing.",
+    "",
+)
+
+
+def _phase_section() -> list[str]:
+    return [
         "## Phase values",
         "",
         "| `phase` | Meaning |",
         "|---|---|",
-    ]
-    lines += [f"| `{name}` | {meaning} |" for name, meaning in PHASES.items()]
-    lines += [
+        *[f"| `{name}` | {meaning} |" for name, meaning in PHASES.items()],
         "",
         "`next.rule` refines the phase for the decision (for example `interrupted` with a stale guard is",
         "`stale_guard`; `failed` with a changed configuration is `config_changed`).",
         "",
+    ]
+
+
+def _module_state_section(meanings: dict[str, str]) -> list[str]:
+    return [
         "## Module states",
         "",
         "`modules.*` uses the public result states of `docs/usage/results.md`: "
@@ -453,6 +493,11 @@ def render_markdown(repo=REPO) -> str:
         "|---|---|---|",
         *[f"| `{word}` | `{producer_state(word)}` | {meanings[word]} |" for word in PRODUCER_WORDS],
         "",
+    ]
+
+
+def _suggestion_section() -> list[str]:
+    return [
         "## Suggestions",
         "",
         "`next` is the single safe step; `suggestions` are optional steps to offer the user beside it.",
@@ -466,6 +511,11 @@ def render_markdown(repo=REPO) -> str:
         "|---|---|",
         *[f"| `{name}` | {when} |" for name, when in SUGGESTION_RULES.items()],
         "",
+    ]
+
+
+def _exit_class_section() -> list[str]:
+    return [
         "## Exit classes of failed jobs",
         "",
         "Checked in this order; the first match wins. A scheduler state comes from `sacct` (queried",
@@ -474,36 +524,13 @@ def render_markdown(repo=REPO) -> str:
         "",
         "| `exit_class` | Evidence |",
         "|---|---|",
+        *[f"| `{name}` | {evidence} |" for name, evidence in EXIT_CLASSES.items()],
+        "",
     ]
-    lines += [f"| `{name}` | {evidence} |" for name, evidence in EXIT_CLASSES.items()]
-    lines += [
-        "",
-        "## Progress source",
-        "",
-        "Counts come from the newest Snakemake log of the latest attempt",
-        "(`RUN/.snakemake/log/*.snakemake.log`), written by Snakemake itself: `done` and `total` from",
-        "its last `N of M steps (P%) done` line, per-rule totals from its `Job stats` table and per-rule",
-        "`done` from `Finished jobid: N (Rule: NAME)` lines. Before the first finished step `done` is 0",
-        "and `total` is the `Job stats` sum. Scheduler ids come from the executor's own submission line",
-        "(`Job N has been submitted with SLURM jobid S (log: L).` or",
-        "`Submitted job N with external jobid 'S'.`).",
-        "",
-        "The counts cover the jobs this attempt had to run: after `resume`, finished jobs of earlier",
-        "attempts are not counted again. When there is no Snakemake log for the attempt yet (the",
-        "controller is still building the job graph) or it holds neither table nor counter,",
-        "`progress.source` is `none` and the counts are null; the brief line says `steps unknown`.",
-        "",
-        "## Brief line",
-        "",
-        "`--brief` prints exactly one line, the same text as the `brief` field:",
-        "",
-        "```text",
-        BRIEF_FORMAT,
-        "```",
-        "",
-        "Unknown values print as `steps unknown`, `elapsed -` and `eta -`. `eta` is a linear estimate",
-        "(elapsed / steps done x steps left) and only appears while the run is running or failing.",
-        "",
+
+
+def _field_section(example: str) -> list[str]:
+    lines = [
         "## Fields",
         "",
         "Every listed field is present (optional ones are marked) and has the listed type. `x[]` is an",
@@ -517,4 +544,26 @@ def render_markdown(repo=REPO) -> str:
         if path == "modules":
             meaning = module_states_description(example)
         lines.append(f"| `{path}` | {kind}{flag} | {meaning} |")
+    return lines
+
+
+def render_markdown(repo: Path = REPO) -> str:
+    """Render this contract or return an earlier checkout's frozen status documentation."""
+    repo = Path(repo).resolve()
+    meanings, example = module_status_docs(repo)
+    previous = repo / DOCS_PATH
+    if repo != REPO and not meanings and not example and previous.is_file():
+        return previous.read_bytes().decode("utf-8")
+    if missing := PRODUCER_WORDS.keys() - meanings.keys():
+        raise ValueError(f"Missing descriptions of producer status words: {', '.join(sorted(missing))}")
+    lines = [
+        *DOCS_INTRODUCTION,
+        *_phase_section(),
+        *_module_state_section(meanings),
+        *_suggestion_section(),
+        *_exit_class_section(),
+        *PROGRESS_SECTION,
+        *BRIEF_SECTION,
+        *_field_section(example),
+    ]
     return "\n".join(lines) + "\n"

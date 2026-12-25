@@ -8,6 +8,7 @@ dependencies itself, and the run identity is the same with or without stages.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
 import yaml
@@ -15,9 +16,10 @@ import yaml
 from control.run_layout import output_owners
 
 RULE_PREFIX = "stage_"
+Stages = list[tuple[str, list[str]]]  # (stage, its modules) in order
 
 
-def load_stages(repo: Path, modules: tuple[str, ...]) -> list[tuple[str, list[str]]]:
+def load_stages(repo: Path, modules: tuple[str, ...]) -> Stages:
     """Ordered (stage, modules); every module appears in exactly one stage."""
     from control.modules import discover
 
@@ -45,7 +47,7 @@ def load_stages(repo: Path, modules: tuple[str, ...]) -> list[tuple[str, list[st
     return stages
 
 
-def stages_from_manifests(repo, modules):
+def stages_from_manifests(repo: Path, modules: Iterable[str]) -> Stages:
     from control.modules import describe
 
     ranks, staged, extensions = {}, {}, []
@@ -95,7 +97,7 @@ def module_of_target(target: str, run: Path) -> str:
     raise ValueError(f"Target outside results/ and {roots} cannot be assigned to a stage: {target}")
 
 
-def stage_targets(stages, targets: list[str], run: Path) -> dict[str, list[str]]:
+def stage_targets(stages: Stages, targets: list[str], run: Path) -> dict[str, list[str]]:
     """Cumulative targets per stage: a stage's own targets plus those of every earlier stage."""
     stage_of = {module: name for name, members in stages for module in members}
     own: dict[str, list[str]] = {name: [] for name, _ in stages}
@@ -108,14 +110,14 @@ def stage_targets(stages, targets: list[str], run: Path) -> dict[str, list[str]]
     return cumulative
 
 
-def active_stages(stages, enabled=None) -> list[str]:
+def active_stages(stages: Stages, enabled: Iterable[str] | None = None) -> list[str]:
     """Stage names in order, keeping only stages with an enabled module when ``enabled`` is given."""
     if enabled is None:
         return [name for name, _ in stages]
     return [name for name, members in stages if set(members) & set(enabled)]
 
 
-def until_arguments(stages, stage: str | None, enabled=None) -> list[str]:
+def until_arguments(stages: Stages, stage: str | None, enabled: Iterable[str] | None = None) -> list[str]:
     """Snakemake arguments for a stage.
 
     None when no later stage has an enabled module: then the stage is the whole run, and the
@@ -132,7 +134,7 @@ def until_arguments(stages, stage: str | None, enabled=None) -> list[str]:
     return ["--until", RULE_PREFIX + stage]
 
 
-def next_stage(stages, until: list[str], enabled=None) -> str | None:
+def next_stage(stages: Stages, until: list[str], enabled: Iterable[str] | None = None) -> str | None:
     """Next stage with an enabled module after the one an attempt stopped at (recorded --until)."""
     names = [name for name, _ in stages]
     reached = [names.index(rule[len(RULE_PREFIX) :]) for rule in until if rule.startswith(RULE_PREFIX)]

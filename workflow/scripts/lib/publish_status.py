@@ -13,7 +13,7 @@ if __package__ in {None, ""}:
 from lib.states import public_state, write_status  # noqa: E402
 
 
-def publish_status(source, target, *, origin):
+def publish_status(source: str | Path, target: str | Path, *, origin: str) -> None:
     """Preserve producer evidence while binding the companion to the original bytes."""
     source, target = Path(source), Path(target)
     if origin not in {"this_run", "imported"}:
@@ -44,7 +44,7 @@ def publish_status(source, target, *, origin):
         staged.replace(target)
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)

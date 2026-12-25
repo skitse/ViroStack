@@ -14,21 +14,14 @@ attempt, and protects recorded products like an append does.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from control.identity import ADOPT_RECORD, ADOPT_REQUEST, IdentityError, atomic_json, now
 from control.modules import is_environment_file, module_template
 from control.release import EXECUTION_ROOTS, moved_files
+from control.run_records import read_json
 
 EXTEND = "python scripts/pipeline.py extend --from-run RUN --config CONFIG --output NEW.yaml --run NEW_RUN"
-
-
-def read_json(path: Path) -> dict | None:
-    try:
-        return json.loads(Path(path).read_text())
-    except (OSError, ValueError):
-        return None
 
 
 def release_files(release: Path) -> dict[str, str]:

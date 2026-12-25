@@ -9,8 +9,13 @@ from __future__ import annotations
 import os
 import shutil
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from control.config import ConfigError
+
+if TYPE_CHECKING:
+    from control.config import Context
+
 
 GIB = 1024**3
 DEFAULT_FLOOR_GIB = 2.0
@@ -32,7 +37,7 @@ def number_from_env(name: str, default: float) -> float:
     return value
 
 
-def read_bytes(ctx) -> int:
+def read_bytes(ctx: Context) -> int:
     """Total size of the paired read files the enabled modules consume."""
     total = 0
     for item in ctx.input_paths:
@@ -49,13 +54,13 @@ def existing_ancestor(path: Path) -> Path:
     return path
 
 
-def required_bytes(ctx) -> int:
+def required_bytes(ctx: Context) -> int:
     floor = number_from_env(FLOOR_ENV, DEFAULT_FLOOR_GIB) * GIB
     factor = number_from_env(FACTOR_ENV, DEFAULT_FACTOR)
     return int(max(floor, factor * read_bytes(ctx)))
 
 
-def disk_errors(ctx) -> list[ConfigError]:
+def disk_errors(ctx: Context) -> list[ConfigError]:
     """One problem per distinct filesystem holding the run directory or its work/tmp."""
     need = required_bytes(ctx)
     factor = number_from_env(FACTOR_ENV, DEFAULT_FACTOR)

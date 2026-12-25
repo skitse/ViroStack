@@ -41,6 +41,7 @@ import json
 import os
 import shutil
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 
 from lib.legacy_routing import route_for_method
@@ -218,7 +219,9 @@ def write_export_manifest(folder: Path) -> Path:
     return manifest
 
 
-def write_supplementary(run: Path, out: Path, tables, *, expected_hashes=None) -> list[Path]:
+def write_supplementary(
+    run: Path, out: Path, tables: Iterable[str], *, expected_hashes: dict[str, str] | None = None
+) -> list[Path]:
     """Copies of ``tables`` (verified_tables) with ``manifest.tsv`` (source path, size, SHA-256).
 
     The source column is the path relative to the run, also for a reused table of another run."""

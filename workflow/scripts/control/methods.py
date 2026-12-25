@@ -20,7 +20,10 @@ from __future__ import annotations
 import csv
 import json
 import re
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from control.config import (
     ConfigError,
@@ -54,7 +57,7 @@ class RunContext:
     no other module is enabled and no input file is declared.
     """
 
-    def __init__(self, config: dict | None = None):
+    def __init__(self, config: dict | None = None) -> None:
         self.has_config = config is not None
         config = config or {}
         self.modules = config.get("modules") or {}
@@ -80,7 +83,7 @@ class RunContext:
         return "the supplied reads"
 
 
-def _owned_method(module, hook):
+def _owned_method(module: str, hook: str) -> Callable | None:
     """Resolve a formatter from its owner directory in this release."""
     owners = Path(__file__).resolve().parents[3] / "modules"
     path = (owners / module / "methods.py").resolve()
@@ -207,7 +210,7 @@ imported_abundance_set = _abundance_inputs.imported_abundance_set
 proteins_of_catalog = load_api(_REPO, "protein_method_inputs").proteins_of_catalog
 
 
-def __getattr__(name):
+def __getattr__(name: str) -> Any:
     if name == "__all__":
         public = {key for key in globals() if not key.startswith("_")}
         return sorted(public | compatibility_export_paths(_REPO, "methods").keys())
@@ -218,7 +221,7 @@ def __getattr__(name):
     for directory in module_dirs(_REPO):
         if directory.name == name and describe(directory).get("legacy_method_api"):
 
-            def legacy(p, n, run):
+            def legacy(p: dict, n: Callable[[str], str], run: RunContext) -> str | None:
                 return _owned_method(name, "paragraph")(p, n, run)
 
             legacy.__name__ = name
@@ -256,7 +259,10 @@ def paragraph(
     what the run's own records say it did (the abundance record set); without it a paragraph describes
     this release.
     """
-    n = lambda tool: named(tool, v)  # noqa: E731
+
+    def n(tool: str) -> str:
+        return named(tool, v)
+
     writer = _owned_method(module, "paragraph") if include_hooks else None
     if writer is not None:
         return writer(p, n, RunContext(config), run)
@@ -278,7 +284,7 @@ def paragraph(
 # Sentences a paragraph takes from the run's own results, appended by write_methods.
 
 
-def flatten(value, prefix=""):
+def flatten(value: Any, prefix: str = "") -> Iterator[tuple[str, Any]]:
     if isinstance(value, dict):
         for key, inner in value.items():
             yield from flatten(inner, f"{prefix}{key}.")
@@ -286,7 +292,7 @@ def flatten(value, prefix=""):
         yield prefix.rstrip("."), value
 
 
-def recorded_setting_rows(repo, name, modules):
+def recorded_setting_rows(repo: Path, name: str, modules: dict[str, dict]) -> Iterator[tuple[str, Any]]:
     """Keep the historical display position for recorded parameters that moved."""
     parameters = modules[name]["parameters"]
     directory = repo / "modules" / name
@@ -345,7 +351,7 @@ def bib_entries(keys: set[str], bib: Path) -> str:
     return "\n\n".join(entry for key, entry in bibliography(bib).items() if key in keys) + "\n"
 
 
-def verified_recorded_release(data, *, required=False):
+def verified_recorded_release(data: dict, *, required: bool = False) -> Path | None:
     """Find the frozen source for a run's declarative metadata and verify its identity."""
     from control.release import verify_release
     from control.run_records import code_digest
@@ -367,7 +373,9 @@ def verified_recorded_release(data, *, required=False):
     return release
 
 
-def recorded_method_declarations(data, enabled, *, release=None):
+def recorded_method_declarations(
+    data: dict, enabled: list[str], *, release: Path | None = None
+) -> tuple[dict[str, str], dict[str, str], set[str]]:
     """Read frozen external declarations and mark hooks installed in this interpreter's release."""
     if not enabled:
         return {}, {}, set()
@@ -402,7 +410,7 @@ def recorded_method_declarations(data, enabled, *, release=None):
     return statements, references, trusted
 
 
-def reused_modules(config: dict, run: Path, builtin, modules: dict) -> dict[str, dict]:
+def reused_modules(config: dict, run: Path, builtin: Iterable[str], modules: dict) -> dict[str, dict]:
     """Built-in modules that are off in the run but whose products it reused (``extend --from-run``).
 
     Each owner says so through its ``reused(effective, run)`` methods hook: a record with ``name``,
@@ -419,126 +427,39 @@ def reused_modules(config: dict, run: Path, builtin, modules: dict) -> dict[str,
     return found
 
 
-def write_methods(run: Path, out: Path, repo: Path, *, data=None, frozen_release=None) -> list[Path]:
-    if data is None:
-        data = load_run(run)
-    identity = data["record"].get("scientific_identity", {})
-    environments = identity.get("environments", {})
-    versions = installed_versions(environments)
-    if data["snakemake"]:
-        versions["snakemake"] = {data["snakemake"]}
-    config = data["effective"]
-    modules = config["modules"]
-    builtin = builtin_names(repo)
-    contributed = sorted(
-        name for name, entry in modules.items() if name not in builtin and entry.get("enabled")
-    )
-    statements, references, installed_extensions = recorded_method_declarations(
-        data, contributed, release=frozen_release
-    )
-    hook_owners = set(builtin) | installed_extensions
-    reused = reused_modules(config, run, builtin, modules)
-    enabled = [
-        name for name in builtin if modules.get(name, {}).get("enabled") or name in reused
-    ] + contributed
-    used = ["snakemake"] + [
-        tool
-        for name in enabled
-        if name not in reused
-        for tool in module_tools(name, modules[name]["parameters"], config, include_hooks=name in hook_owners)
-    ]
-    for name, reuse in reused.items():
-        if reuse["error"] is not None:
-            continue
-        # The source run's tools, with the versions it recorded (also when this run used another one).
-        reused_tools = module_tools(name, reuse["parameters"], reuse["effective"])
-        used += reused_tools
-        for tool in reused_tools:
-            for package in TOOLS[tool][1]:
-                found = reuse["versions"].get(package.lower())
-                if found:
-                    versions.setdefault(package.lower(), set()).update(found)
-    used = list(dict.fromkeys(used))
-    resources = identity.get("databases", {})
-    lines = [
-        "# Methods draft",
-        "",
-        # The run's directory name, not its absolute path: the draft goes into submission packages.
-        f"Generated by `pipeline.py methods` from run `{Path(run).resolve().name}` (run identity `{data['record'].get('identity', '?')[:12]}`, "
-        f"attempt `{data['attempt']['attempt'][:12]}`). Versions and settings are those this run recorded. Edit freely; "
-        "check every sentence against your study before publication.",
-        "",
-        "## Workflow",
-        "",
-        f"Analyses were run with ViroStack, a modular Snakemake workflow ({named('snakemake', versions)}), with one Conda "
-        "environment per tool.",
-        "",
-        "## Steps",
-        "",
-    ]
-    for name in enabled:
-        use_hooks = name in hook_owners
-        if name in reused:
-            text = _owned_method(name, "reused_paragraph")(reused[name])
-        else:
-            text = paragraph(
-                name,
-                modules[name]["parameters"],
-                module_versions(name, environments, versions, repo),
-                config,
-                run,
-                declaration=statements.get(name),
-                include_hooks=use_hooks,
-            )
-        if text is not None:
-            result_sentence = _owned_method(name, "result_sentence") if use_hooks else None
-            if result_sentence is not None:
-                text += result_sentence(run)
-            lines += [f"**{name}.** " + text, ""]
-    lines += ["## Software", "", "| Tool | Version | Citation key |", "|---|---|---|"]
-    rows = []
-    for tool in used:
-        display, packages, key = TOOLS[tool]
-        if key and tool in EXTRA_CITATIONS:
-            key = "; ".join([key, *EXTRA_CITATIONS[tool]])
-        rows.append(
-            {
-                "tool": display,
-                "packages": ",".join(packages),
-                "version": version_of(tool, versions),
-                "citation": key or "",
-            }
-        )
-        lines.append(f"| {display} | {version_of(tool, versions)} | {key or 'see the tool documentation'} |")
-    lines += ["", "## Databases", "", "| Database | Version |", "|---|---|"]
-    lines += [f"| {name} | {entry.get('version', '?')} |" for name, entry in sorted(resources.items())]
-    lines += ["", "## Settings of the enabled modules", ""]
-    for name in enabled:
-        heading = f"### {name}"
-        if name in reused:
-            if reused[name]["error"] is not None:
-                continue
-            settings = flatten(reused[name]["parameters"])
-            heading += f" (recorded by run `{reused[name]['name']}`, reused)"
-        else:
-            settings = recorded_setting_rows(repo, name, modules)
-        lines += [heading, "", "| Setting | Value |", "|---|---|"]
-        lines += [f"| `{key}` | `{json.dumps(value)}` |" for key, value in settings if key]
-        lines.append("")
-    keys = {TOOLS[tool][2] for tool in used if TOOLS[tool][2]}
-    keys |= {key for tool in used for key in EXTRA_CITATIONS.get(tool, [])}
-    keys |= {DATABASE_CITATIONS[name] for name in resources if name in DATABASE_CITATIONS}
-    shared = bibliography(repo / "docs/references/references.bib")
-    for name in enabled:
-        if name in hook_owners and (extra := _owned_method(name, "references")) is not None:
-            requested = set(extra(modules[name]["parameters"], RunContext(config)))
-            if name in installed_extensions and (missing := requested - shared.keys() - references.keys()):
-                raise ConfigError(
-                    f"{name} requests undeclared references: {', '.join(sorted(missing))}", code="RUN003"
-                )
-            keys.update(requested)
-    selected = {key: entry for key, entry in shared.items() if key in keys}
-    selected.update(references)
+@dataclass
+class _Draft:
+    """One run's records as the draft reads them."""
+
+    run: Path
+    repo: Path
+    data: dict
+    environments: dict
+    versions: dict[str, set[str]]  # package -> versions, of this run and of runs it reused
+    databases: dict
+    enabled: list[str]
+    reused: dict[str, dict]
+    statements: dict[str, str]  # methods text of contributed modules
+    references: dict[str, str]  # bibliography entries of contributed modules
+    installed_extensions: set[str]
+    hook_owners: set[str]
+
+    @property
+    def config(self) -> dict:
+        return self.data["effective"]
+
+    def parameters(self, name: str) -> dict:
+        return self.config["modules"][name]["parameters"]
+
+
+def write_methods(
+    run: Path, out: Path, repo: Path, *, data: dict | None = None, frozen_release: Path | None = None
+) -> list[Path]:
+    draft = _read_draft(run, repo, load_run(run) if data is None else data, frozen_release)
+    used = _used_tools(draft)
+    rows, software_lines = _software(draft, used)
+    lines = [*_opening(draft), *_steps(draft), *software_lines, *_databases(draft), *_settings(draft)]
+    selected = _bibliography(draft, used)
 
     out.mkdir(parents=True, exist_ok=True)
     methods, software, bib = out / "methods.md", out / "software.tsv", out / "references.bib"
@@ -551,3 +472,160 @@ def write_methods(run: Path, out: Path, repo: Path, *, data=None, frozen_release
         writer.writerows(rows)
     bib.write_text("\n\n".join(selected.values()) + "\n")
     return [methods, software, bib]
+
+
+def _read_draft(run: Path, repo: Path, data: dict, frozen_release: Path | None) -> _Draft:
+    identity = data["record"].get("scientific_identity", {})
+    environments = identity.get("environments", {})
+    versions = installed_versions(environments)
+    if data["snakemake"]:
+        versions["snakemake"] = {data["snakemake"]}
+    modules = data["effective"]["modules"]
+    builtin = builtin_names(repo)
+    contributed = sorted(
+        name for name, entry in modules.items() if name not in builtin and entry.get("enabled")
+    )
+    statements, references, installed_extensions = recorded_method_declarations(
+        data, contributed, release=frozen_release
+    )
+    reused = reused_modules(data["effective"], run, builtin, modules)
+    own = [name for name in builtin if modules.get(name, {}).get("enabled") or name in reused]
+    return _Draft(
+        run=run,
+        repo=repo,
+        data=data,
+        environments=environments,
+        versions=versions,
+        databases=identity.get("databases", {}),
+        enabled=own + contributed,
+        reused=reused,
+        statements=statements,
+        references=references,
+        installed_extensions=installed_extensions,
+        hook_owners=set(builtin) | installed_extensions,
+    )
+
+
+def _used_tools(draft: _Draft) -> list[str]:
+    """Tool keys in first-use order; adds the versions a reused run recorded to ``draft.versions``."""
+    used = ["snakemake"]
+    for name in draft.enabled:
+        if name not in draft.reused:
+            hooks = name in draft.hook_owners
+            used += module_tools(name, draft.parameters(name), draft.config, include_hooks=hooks)
+    for name, reuse in draft.reused.items():
+        if reuse["error"] is not None:
+            continue
+        # The source run's tools, with the versions it recorded (also when this run used another one).
+        reused_tools = module_tools(name, reuse["parameters"], reuse["effective"])
+        used += reused_tools
+        for package in (package.lower() for tool in reused_tools for package in TOOLS[tool][1]):
+            if found := reuse["versions"].get(package):
+                draft.versions.setdefault(package, set()).update(found)
+    return list(dict.fromkeys(used))
+
+
+def _opening(draft: _Draft) -> list[str]:
+    identity = draft.data["record"].get("identity", "?")[:12]
+    attempt = draft.data["attempt"]["attempt"][:12]
+    return [
+        "# Methods draft",
+        "",
+        # The run's directory name, not its absolute path: the draft goes into submission packages.
+        f"Generated by `pipeline.py methods` from run `{Path(draft.run).resolve().name}` (run identity "
+        f"`{identity}`, attempt `{attempt}`). Versions and settings are those this run recorded. "
+        "Edit freely; check every sentence against your study before publication.",
+        "",
+        "## Workflow",
+        "",
+        "Analyses were run with ViroStack, a modular Snakemake workflow "
+        f"({named('snakemake', draft.versions)}), with one Conda environment per tool.",
+        "",
+    ]
+
+
+def _steps(draft: _Draft) -> list[str]:
+    lines = ["## Steps", ""]
+    for name in draft.enabled:
+        hooks = name in draft.hook_owners
+        if name in draft.reused:
+            text = _owned_method(name, "reused_paragraph")(draft.reused[name])
+        else:
+            text = paragraph(
+                name,
+                draft.parameters(name),
+                module_versions(name, draft.environments, draft.versions, draft.repo),
+                draft.config,
+                draft.run,
+                declaration=draft.statements.get(name),
+                include_hooks=hooks,
+            )
+        if text is not None:
+            result_sentence = _owned_method(name, "result_sentence") if hooks else None
+            if result_sentence is not None:
+                text += result_sentence(draft.run)
+            lines += [f"**{name}.** " + text, ""]
+    return lines
+
+
+def _software(draft: _Draft, used: list[str]) -> tuple[list[dict[str, str]], list[str]]:
+    """(rows of software.tsv, the same table for the draft)."""
+    rows = []
+    lines = ["## Software", "", "| Tool | Version | Citation key |", "|---|---|---|"]
+    for tool in used:
+        display, packages, key = TOOLS[tool]
+        if key and tool in EXTRA_CITATIONS:
+            key = "; ".join([key, *EXTRA_CITATIONS[tool]])
+        version = version_of(tool, draft.versions)
+        rows.append(
+            {"tool": display, "packages": ",".join(packages), "version": version, "citation": key or ""}
+        )
+        lines.append(f"| {display} | {version} | {key or 'see the tool documentation'} |")
+    return rows, lines
+
+
+def _databases(draft: _Draft) -> list[str]:
+    lines = ["", "## Databases", "", "| Database | Version |", "|---|---|"]
+    return lines + [
+        f"| {name} | {entry.get('version', '?')} |" for name, entry in sorted(draft.databases.items())
+    ]
+
+
+def _settings(draft: _Draft) -> list[str]:
+    lines = ["", "## Settings of the enabled modules", ""]
+    for name in draft.enabled:
+        heading = f"### {name}"
+        if name in draft.reused:
+            source = draft.reused[name]
+            if source["error"] is not None:
+                continue
+            settings = flatten(source["parameters"])
+            heading += f" (recorded by run `{source['name']}`, reused)"
+        else:
+            settings = recorded_setting_rows(draft.repo, name, draft.config["modules"])
+        lines += [heading, "", "| Setting | Value |", "|---|---|"]
+        lines += [f"| `{key}` | `{json.dumps(value)}` |" for key, value in settings if key]
+        lines.append("")
+    return lines
+
+
+def _bibliography(draft: _Draft, used: list[str]) -> dict[str, str]:
+    """Citation key -> entry for every tool, database and module reference of the run."""
+    keys = {TOOLS[tool][2] for tool in used if TOOLS[tool][2]}
+    keys |= {key for tool in used for key in EXTRA_CITATIONS.get(tool, [])}
+    keys |= {DATABASE_CITATIONS[name] for name in draft.databases if name in DATABASE_CITATIONS}
+    shared = bibliography(draft.repo / "docs/references/references.bib")
+    known = shared.keys() | draft.references.keys()
+    for name in draft.enabled:
+        extra = _owned_method(name, "references") if name in draft.hook_owners else None
+        if extra is None:
+            continue
+        requested = set(extra(draft.parameters(name), RunContext(draft.config)))
+        if name in draft.installed_extensions and (missing := requested - known):
+            raise ConfigError(
+                f"{name} requests undeclared references: {', '.join(sorted(missing))}", code="RUN003"
+            )
+        keys.update(requested)
+    selected = {key: entry for key, entry in shared.items() if key in keys}
+    selected.update(draft.references)
+    return selected
