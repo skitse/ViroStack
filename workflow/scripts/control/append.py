@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 from control.identity import APPEND_RECORD, APPEND_REQUEST, IdentityError, atomic_json, file_hash, now
-from control.status import (
+from control.run_records import (
     effective_config,
     inspect_guard,
     list_attempts,

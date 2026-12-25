@@ -348,7 +348,7 @@ def bib_entries(keys: set[str], bib: Path) -> str:
 def verified_recorded_release(data, *, required=False):
     """Find the frozen source for a run's declarative metadata and verify its identity."""
     from control.release import verify_release
-    from control.status import code_digest
+    from control.run_records import code_digest
 
     recorded = data["attempt_record"].get("release")
     if not recorded or not Path(recorded).is_absolute():

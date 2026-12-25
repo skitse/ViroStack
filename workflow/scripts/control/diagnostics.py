@@ -20,7 +20,8 @@ from control.modules import module_template
 
 from control.failures import redact, tail_lines
 from control.identity import IdentityError, atomic_json, digest, now
-from control.status import build_report, effective_config, read_json
+from control.status import build_report
+from control.run_records import effective_config, read_json
 
 SCHEMA = "virostack.support/1"
 SNAKEMAKE_TAIL = 100

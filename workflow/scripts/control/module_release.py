@@ -15,69 +15,74 @@ from control.release import create_release, source_files, verify_release
 from control.stages import load_stages
 
 
+# Never part of a module's source: version control, credentials, caches and run state.
+NOT_SOURCE = (
+    ".git",
+    ".DS_Store",
+    ".env",
+    ".env.*",
+    ".snakemake",
+    ".venv",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+)
+
+
 def release_with_modules(repo: Path, destination: Path, modules: list[Path]) -> Path:
     """Copy trusted local source into modules/ and use the ordinary release manifest."""
     repo, destination = Path(repo).resolve(), Path(destination).resolve()
     if destination.is_relative_to(repo):
         raise IdentityError("Release destination must be outside the source repository", code="REL002")
-    base_paths = {str(path.relative_to(repo)): path for path in source_files(repo)}
-    if (repo / "release.json").is_file():
-        base_manifest = verify_release(repo)["files"]
-        if base_paths.keys() != base_manifest.keys():
-            raise IdentityError("Frozen source inventory changed while copying", code="REL004")
-    else:
-        base_manifest = {name: file_hash(path) for name, path in base_paths.items()}
+    base_paths, base_manifest = source_inventory(repo)
     with tempfile.TemporaryDirectory(prefix="virostack-module-release-") as temp:
         staged = Path(temp).resolve()
-        for relative, path in base_paths.items():
-            target = staged / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, target)
-            if file_hash(target) != base_manifest[relative]:
-                raise IdentityError(f"Release source changed while copying: {relative}", code="REL003")
-
+        copy_source(base_paths, base_manifest, staged)
         builtin = builtin_names(staged)
-        added = set()
-        for module in modules:
-            module = module.expanduser()
-            if module.is_symlink() or not module.is_dir():
-                raise IdentityError(f"Expected a local module directory, not a link: {module}", code="CFG017")
-            module = module.resolve()
-            if destination.is_relative_to(module):
-                raise IdentityError(
-                    f"Release destination must be outside module source {module}", code="REL002"
-                )
-            if staged.is_relative_to(module):
-                raise IdentityError(f"Expected a dedicated module source directory: {module}", code="CFG017")
-            if not NAME.fullmatch(module.name) or module.name in builtin:
-                raise IdentityError(
-                    f"Invalid or reserved module directory name: {module.name}", code="CFG017"
-                )
-            target = staged / "modules" / module.name
-            if target.exists():
-                raise IdentityError(f"More than one module named {module.name}", code="CFG017")
-            shutil.copytree(
-                module,
-                target,
-                symlinks=True,
-                ignore=shutil.ignore_patterns(
-                    ".git",
-                    ".DS_Store",
-                    ".env",
-                    ".env.*",
-                    ".snakemake",
-                    ".venv",
-                    "__pycache__",
-                    ".pytest_cache",
-                    ".ruff_cache",
-                ),
-            )
-            added.add(target)
-
+        added = {add_module(module, staged, destination, builtin) for module in modules}
         # Enforce the same separation from symlinks, data and run state before reading copied YAML.
         source_files(staged)
         verify_modules(staged, added, builtin)
         return create_release(staged, destination)
+
+
+def source_inventory(repo: Path) -> tuple[dict[str, Path], dict[str, str]]:
+    """(relative path -> file, relative path -> hash) of a checkout or a verified frozen release."""
+    paths = {str(path.relative_to(repo)): path for path in source_files(repo)}
+    if not (repo / "release.json").is_file():
+        return paths, {name: file_hash(path) for name, path in paths.items()}
+    manifest = verify_release(repo)["files"]
+    if paths.keys() != manifest.keys():
+        raise IdentityError("Frozen source inventory changed while copying", code="REL004")
+    return paths, manifest
+
+
+def copy_source(paths: dict[str, Path], manifest: dict[str, str], staged: Path) -> None:
+    for relative, path in paths.items():
+        target = staged / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
+        if file_hash(target) != manifest[relative]:
+            raise IdentityError(f"Release source changed while copying: {relative}", code="REL003")
+
+
+def add_module(module: Path, staged: Path, destination: Path, builtin: tuple[str, ...]) -> Path:
+    """Copy one local module directory into the staged source; its place there."""
+    module = module.expanduser()
+    if module.is_symlink() or not module.is_dir():
+        raise IdentityError(f"Expected a local module directory, not a link: {module}", code="CFG017")
+    module = module.resolve()
+    if destination.is_relative_to(module):
+        raise IdentityError(f"Release destination must be outside module source {module}", code="REL002")
+    if staged.is_relative_to(module):
+        raise IdentityError(f"Expected a dedicated module source directory: {module}", code="CFG017")
+    if not NAME.fullmatch(module.name) or module.name in builtin:
+        raise IdentityError(f"Invalid or reserved module directory name: {module.name}", code="CFG017")
+    target = staged / "modules" / module.name
+    if target.exists():
+        raise IdentityError(f"More than one module named {module.name}", code="CFG017")
+    shutil.copytree(module, target, symlinks=True, ignore=shutil.ignore_patterns(*NOT_SOURCE))
+    return target
 
 
 def verify_modules(repo: Path, added: set[Path], builtin: tuple[str, ...]) -> None:

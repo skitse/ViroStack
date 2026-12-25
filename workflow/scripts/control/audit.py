@@ -24,7 +24,7 @@ import yaml
 from control.config import ConfigError
 from control.module_hooks import load_hooks
 from control.modules import claim_files, describe, module_dirs
-from control.status import latest_effective_config
+from control.run_records import latest_effective_config
 
 # Fewer samples than this cannot support statements about groups.
 MIN_SAMPLES = 3

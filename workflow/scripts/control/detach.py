@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Callable
 
 from control.config import ConfigError
-from control.status import inspect_guard
+from control.run_records import inspect_guard
 
 CONTROLLER_DIR = ".snakemake/controller"
 LOG_NAME = "controller.log"

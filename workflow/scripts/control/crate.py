@@ -78,18 +78,8 @@ def software_entities(identity: dict) -> list[dict]:
     return list(entities.values())
 
 
-def build_crate(run: Path, crate_dir: Path, licence: str | None = None) -> dict:
-    run = Path(run).resolve()
-    record = read_json(run / "provenance/run.json")
-    if record is None:
-        raise ConfigError(f"{run} has no recorded run identity", code="RUN003")
-    identity = record.get("scientific_identity", {})
-    history = attempts(run)
-    latest = history[-1] if history else {}
-    release = Path(latest.get("release") or "unknown-release")
-    products = (read_json(run / "provenance/products.json") or {}).get("files", {})
-    to_run = Path(os.path.relpath(run, crate_dir))
-    files = [
+def file_entities(products: dict, to_run: Path) -> list[dict]:
+    return [
         {
             "@id": str(to_run / relative),
             "@type": "File",
@@ -99,8 +89,10 @@ def build_crate(run: Path, crate_dir: Path, licence: str | None = None) -> dict:
         }
         for relative, entry in sorted(products.items())
     ]
-    software = software_entities(identity)
-    databases = [
+
+
+def database_entities(identity: dict) -> list[dict]:
+    return [
         {
             "@id": f"#database/{name}",
             "@type": "Dataset",
@@ -110,13 +102,20 @@ def build_crate(run: Path, crate_dir: Path, licence: str | None = None) -> dict:
         }
         for name, entry in sorted((identity.get("databases") or {}).items())
     ]
-    inputs = [
+
+
+def input_entities(identity: dict) -> list[dict]:
+    return [
         {"@id": f"#input/{content}", "@type": "File", "name": "input content", "identifier": content}
         for content in identity.get("input_contents") or []
     ]
+
+
+def workflow_entity(release: Path, crate_dir: Path) -> dict:
+    """The frozen release's Snakefile, referenced in place when it is still there."""
     snakefile = release / "workflow/Snakefile"
     in_place = snakefile.is_file()
-    workflow = {
+    return {
         "@id": os.path.relpath(snakefile, crate_dir) if in_place else f"#workflow/{release.name}",
         "@type": [*(["File"] if in_place else []), "SoftwareSourceCode", "ComputationalWorkflow"],
         "name": "ViroStack frozen release",
@@ -124,7 +123,10 @@ def build_crate(run: Path, crate_dir: Path, licence: str | None = None) -> dict:
         "version": release.name,
         "programmingLanguage": {"@id": "#snakemake"},
     }
-    actions = [
+
+
+def attempt_actions(history: list[dict], workflow: dict) -> list[dict]:
+    return [
         {
             "@id": f"#attempt/{item['id']}",
             "@type": "CreateAction",
@@ -139,9 +141,57 @@ def build_crate(run: Path, crate_dir: Path, licence: str | None = None) -> dict:
         }
         for item in history
     ]
+
+
+def references(entities: list[dict]) -> list[dict]:
+    return [{"@id": item["@id"]} for item in entities]
+
+
+def descriptor_entity() -> dict:
+    return {
+        "@id": "ro-crate-metadata.json",
+        "@type": "CreativeWork",
+        "conformsTo": [
+            {"@id": "https://w3id.org/ro/crate/1.1"},
+            {"@id": "https://w3id.org/workflowhub/workflow-ro-crate/1.0"},
+        ],
+        "about": {"@id": "./"},
+    }
+
+
+def standard_entities() -> list[dict]:
+    """Snakemake and the profiles this crate conforms to."""
+    snakemake = {
+        "@id": "#snakemake",
+        "@type": "ComputerLanguage",
+        "name": "Snakemake",
+        "url": {"@id": "https://snakemake.github.io/"},
+    }
+    return [snakemake] + [
+        {"@id": profile, "@type": "CreativeWork", "name": name, "version": version}
+        for profile, (name, version) in PROFILES.items()
+    ]
+
+
+def build_crate(run: Path, crate_dir: Path, licence: str | None = None) -> dict:
+    run = Path(run).resolve()
+    record = read_json(run / "provenance/run.json")
+    if record is None:
+        raise ConfigError(f"{run} has no recorded run identity", code="RUN003")
+    identity = record.get("scientific_identity", {})
+    history = attempts(run)
+    latest = history[-1] if history else {}
+    release = Path(latest.get("release") or "unknown-release")
+    products = (read_json(run / "provenance/products.json") or {}).get("files", {})
+    files = file_entities(products, Path(os.path.relpath(run, crate_dir)))
+    software = software_entities(identity)
+    databases = database_entities(identity)
+    inputs = input_entities(identity)
+    workflow = workflow_entity(release, crate_dir)
+    actions = attempt_actions(history, workflow)
     if actions:
-        actions[-1]["object"] = [{"@id": item["@id"]} for item in inputs + databases]
-        actions[-1]["result"] = [{"@id": item["@id"]} for item in files]
+        actions[-1]["object"] = references(inputs + databases)
+        actions[-1]["result"] = references(files)
     root = {
         "@id": "./",
         "@type": "Dataset",
@@ -154,38 +204,12 @@ def build_crate(run: Path, crate_dir: Path, licence: str | None = None) -> dict:
         "datePublished": str(latest.get("ended") or latest.get("started") or date.today().isoformat()),
         "conformsTo": [{"@id": profile} for profile in PROFILES],
         "mainEntity": {"@id": workflow["@id"]},
-        "mentions": [{"@id": item["@id"]} for item in actions],
-        "hasPart": [{"@id": item["@id"]} for item in ([workflow] if in_place else []) + files],
+        "mentions": references(actions),
+        "hasPart": references(([workflow] if "File" in workflow["@type"] else []) + files),
         "identifier": record.get("identity", ""),
     }
-    graph = [
-        {
-            "@id": "ro-crate-metadata.json",
-            "@type": "CreativeWork",
-            "conformsTo": [
-                {"@id": "https://w3id.org/ro/crate/1.1"},
-                {"@id": "https://w3id.org/workflowhub/workflow-ro-crate/1.0"},
-            ],
-            "about": {"@id": "./"},
-        },
-        root,
-        workflow,
-        {
-            "@id": "#snakemake",
-            "@type": "ComputerLanguage",
-            "name": "Snakemake",
-            "url": {"@id": "https://snakemake.github.io/"},
-        },
-        *(
-            {"@id": profile, "@type": "CreativeWork", "name": name, "version": version}
-            for profile, (name, version) in PROFILES.items()
-        ),
-        *actions,
-        *files,
-        *software,
-        *databases,
-        *inputs,
-    ]
+    graph = [descriptor_entity(), root, workflow, *standard_entities()]
+    graph += [*actions, *files, *software, *databases, *inputs]
     return {"@context": CONTEXT, "@graph": graph}
 
 

@@ -29,7 +29,7 @@ from pathlib import Path
 
 from control.identity import IdentityError, atomic_json, file_hash, now
 from control.stages import module_of_target
-from control.status import (
+from control.run_records import (
     host_name,
     inspect_guard,
     list_attempts,
@@ -191,6 +191,32 @@ def check_stage(run: Path, stage: str) -> dict:
     if not (run / "provenance/run.json").is_file():
         raise IdentityError(f"Not a run directory: {run}", code="IDN001")
     latest = refuse_while_active(run)
+    covered, targets = stages_up_to(run, stage, latest)
+    receipt = read_json(run / "provenance/products.json") or {}
+    modules, files, problems, warnings = {}, [], [], []
+    for item in covered:
+        for module in item["modules"]:
+            declared = targets.get(module) or []
+            entry, found = check_module_outputs(run, module, declared, receipt)
+            modules[module] = {"stage": item["name"], **entry}
+            files += found
+            problems += [f"{module}: {note}" for note in entry["problems"]]
+            if entry["status"] == NO_STATUS:
+                warnings += no_status_warnings(module, found)
+    return {
+        "run": str(run),
+        "stage": stage,
+        "stages": [item["name"] for item in covered],
+        "attempt": latest,
+        "modules": modules,
+        "files": files,
+        "problems": problems,
+        "warnings": warnings,
+    }
+
+
+def stages_up_to(run: Path, stage: str, latest: dict) -> tuple[list[dict], dict[str, list[str]]]:
+    """(``stage`` and the stages before it, module -> declared targets) as the latest attempt recorded."""
     targets = read_json(run / "provenance/attempts" / str(latest["attempt"]) / TARGETS_FILE)
     if not targets or targets.get("schema") != TARGETS_SCHEMA:
         raise IdentityError(
@@ -211,59 +237,52 @@ def check_stage(run: Path, stage: str) -> dict:
             "to check, so nothing is accepted (accept a later stage)",
             code="STG002",
         )
-    receipt = read_json(run / "provenance/products.json") or {}
-    modules, files, problems, warnings = {}, [], [], []
-    for item in covered:
-        for module in item["modules"]:
-            found, notes = [], []
-            declared = targets["targets"].get(module) or []
-            if not declared:
-                notes.append("no declared outputs recorded")
-            for relative in declared:
-                checked, more = check_file(run, relative, receipt)
-                found += [{**entry, "module": module} for entry in checked]
-                notes += more
-            records = status_files(run, module)
-            verified = {entry["path"] for entry in found}
-            regular = []
-            for path in records:
-                relative = str(path.relative_to(run))
-                if path.resolve() != path:
-                    notes.append(f"{relative}: status is a linked file")
-                    continue
-                regular.append(path)
-                if relative not in verified and relative in (receipt.get("files") or {}):
-                    checked, more = check_file(run, relative, receipt)
-                    found += [{**entry, "module": module} for entry in checked]
-                    notes += more
-                notes += [f"{path.relative_to(run)}: {text}" for text in status_problems(path)]
-            modules[module] = {
-                "stage": item["name"],
-                "status": summarize_states(regular) if regular else NO_STATUS,
-                "status_files": [str(path.relative_to(run)) for path in records],
-                "declared_outputs": len(declared),
-                "problems": notes,
-            }
-            files += found
-            problems += [f"{module}: {note}" for note in notes]
-            if not regular:
-                # Nothing but the files tells whether this module worked: say so, and name empty files.
-                warnings.append(f"{module}: no status.json, only its delivered files were checked")
-                warnings += [
-                    f"{module}: {entry['path']} is empty and the module records no state"
-                    for entry in found
-                    if entry.get("bytes") == 0
-                ]
-    return {
-        "run": str(run),
-        "stage": stage,
-        "stages": [item["name"] for item in covered],
-        "attempt": latest,
-        "modules": modules,
-        "files": files,
-        "problems": problems,
-        "warnings": warnings,
+    return covered, targets["targets"]
+
+
+def check_module_outputs(
+    run: Path, module: str, declared: list[str], receipt: dict
+) -> tuple[dict, list[dict]]:
+    """(the module's part of the record, its checked files): declared targets, then status records."""
+    found, notes = [], []
+
+    def check(relative: str) -> None:
+        checked, more = check_file(run, relative, receipt)
+        found.extend({**entry, "module": module} for entry in checked)
+        notes.extend(more)
+
+    if not declared:
+        notes.append("no declared outputs recorded")
+    for relative in declared:
+        check(relative)
+    verified = {entry["path"] for entry in found}
+    records = status_files(run, module)
+    regular = []
+    for path in records:
+        relative = str(path.relative_to(run))
+        if path.resolve() != path:
+            notes.append(f"{relative}: status is a linked file")
+            continue
+        regular.append(path)
+        if relative not in verified and relative in (receipt.get("files") or {}):
+            check(relative)
+        notes += [f"{relative}: {text}" for text in status_problems(path)]
+    entry = {
+        "status": summarize_states(regular) if regular else NO_STATUS,
+        "status_files": [str(path.relative_to(run)) for path in records],
+        "declared_outputs": len(declared),
+        "problems": notes,
     }
+    return entry, found
+
+
+def no_status_warnings(module: str, found: list[dict]) -> list[str]:
+    """Nothing but the files tells whether this module worked: say so, and name empty files."""
+    return [f"{module}: no status.json, only its delivered files were checked"] + [
+        f"{module}: {entry['path']} is empty and the module records no state"
+        for entry in found
+        if entry.get("bytes") == 0
+    ]
 
 
 def release_id(path: str | None) -> str | None:

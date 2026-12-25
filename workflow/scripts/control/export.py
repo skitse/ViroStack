@@ -51,7 +51,7 @@ from control.delivery_registry import REPO, delivery_name, delivery_source, supp
 from control.identity import IdentityError
 from control.methods import load_run, verified_recorded_release, write_methods
 from control.products import verify_import
-from control.status import latest_effective_config
+from control.run_records import latest_effective_config
 
 EXPORT_MANIFEST = "export_manifest.tsv"
 EXPORT_FIELDS = ["file", "bytes", "sha256"]

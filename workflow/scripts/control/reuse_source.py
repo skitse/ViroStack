@@ -9,13 +9,13 @@ from control.identity import IdentityError, digest, file_hash
 from control.modules import describe
 from control.products import verify_import
 from control.reuse_table import FeaturePair, feature_consumers
-from control.status import (
+from control.status import module_states
+from control.run_records import (
     DEAD,
     code_digest,
     effective_config,
     inspect_guard,
     list_attempts,
-    module_states,
     read_json,
     refusal,
 )

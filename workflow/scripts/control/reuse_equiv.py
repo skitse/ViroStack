@@ -28,7 +28,7 @@ from control.release import source_files, verify_release
 from control.reuse_routing import routing_differences
 from control.reuse_source import Source
 from control.snapshot import source_assets
-from control.status import code_digest, read_json
+from control.run_records import code_digest, read_json
 
 # Stands for "every database the source run recorded" when a module names one the map cannot read.
 ANY_DATABASE = "*"

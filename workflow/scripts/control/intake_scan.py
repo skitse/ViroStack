@@ -116,6 +116,27 @@ def provider_checksums(files: list[Path]) -> dict[str, str]:
 
 def scan(directories: list[Path]) -> Proposal:
     proposal = Proposal()
+    files = delivered_files(directories, proposal)
+    found = describe_files(files, provider_checksums(proposal.checksum_files))
+    note_repeated_names(files, proposal)
+    units_per_sample: dict[str, list[dict]] = {}
+    for (sample, lane, parent, _), mates in sorted(pair_mates(found, proposal).items()):
+        unit = propose_unit(sample, lane or Path(parent).name, mates, proposal)
+        if unit is not None:
+            units_per_sample.setdefault(sample, []).append(unit)
+    for sample, units in units_per_sample.items():
+        if len(units) > 1:
+            proposal.ambiguities.append(merge_question(sample, units))
+        proposal.units.extend(units)
+    if not proposal.checksum_files:
+        proposal.ambiguities.append(
+            "No provider checksum file found; transfers cannot be verified against the provider"
+        )
+    return proposal
+
+
+def delivered_files(directories: list[Path], proposal: Proposal) -> list[Path]:
+    """FASTQ files under the folders; checksum files and sheets go into the proposal."""
     files: list[Path] = []
     for directory in directories:
         for path in sorted(Path(directory).rglob("*")):
@@ -127,18 +148,30 @@ def scan(directories: list[Path]) -> Proposal:
                 proposal.checksum_files.append(path.resolve())
             elif SHEETS.search(path.name):
                 proposal.sheets.append(path.resolve())
-    checksums = provider_checksums(proposal.checksum_files)
-    by_name: dict[str, list[Path]] = {}
+    return files
+
+
+def describe_files(files: list[Path], checksums: dict[str, str]) -> list[Found]:
     found = []
     for path in files:
-        by_name.setdefault(path.name, []).append(path)
         sample, read, lane = parse_name(path.name)
         found.append(Found(path, sample, read, lane, first_read_name(path), checksums.get(path.name, "")))
+    return found
+
+
+def note_repeated_names(files: list[Path], proposal: Proposal) -> None:
+    by_name: dict[str, list[Path]] = {}
+    for path in files:
+        by_name.setdefault(path.name, []).append(path)
     for name, paths in by_name.items():
         if len(paths) > 1:
             proposal.ambiguities.append(
                 f"Same file name in {len(paths)} places: {name} ({', '.join(map(str, paths))})"
             )
+
+
+def pair_mates(found: list[Found], proposal: Proposal) -> dict[tuple, dict[str, Found]]:
+    """(sample, lane, folder, name without its read marker) -> {"1": file, "2": file}."""
     pairs: dict[tuple, dict[str, Found]] = {}
     for item in found:
         if not item.read:
@@ -149,49 +182,46 @@ def scan(directories: list[Path]) -> Proposal:
             proposal.ambiguities.append(f"Two read-{item.read} files share one pairing name: {item.path}")
             continue
         pairs.setdefault(key, {})[item.read] = item
-    units_per_sample: dict[str, list[dict]] = {}
-    for (sample, lane, parent, _), mates in sorted(pairs.items()):
-        if set(mates) != {"1", "2"}:
-            only = next(iter(mates.values()))
-            proposal.ambiguities.append(f"Read {only.read} has no partner: {only.path}")
-            continue
-        one, two = mates["1"], mates["2"]
-        notes = []
-        if one.first_read and two.first_read and one.first_read != two.first_read:
-            notes.append("first read names differ")
-            proposal.ambiguities.append(
-                f"{sample}: first read names differ between {one.path.name} and {two.path.name}"
-            )
-        if not one.md5 or not two.md5:
-            notes.append("no provider md5")
-        if not SAMPLE_ID.match(sample):
-            notes.append("sample name needs renaming")
-            proposal.ambiguities.append(
-                f"Sample name {sample!r} has characters the workflow does not accept; rename it in units.tsv"
-            )
-        unit = {
-            "sample": sample,
-            "unit": lane or Path(parent).name,
-            "read1": str(one.path),
-            "read2": str(two.path),
-            "read1_md5": one.md5,
-            "read2_md5": two.md5,
-            "notes": "; ".join(notes),
-        }
-        units_per_sample.setdefault(sample, []).append(unit)
-    for sample, units in units_per_sample.items():
-        if len(units) > 1:
-            listed = ", ".join(f"{unit['unit']} ({Path(unit['read1']).parent.name})" for unit in units)
-            proposal.ambiguities.append(
-                f"{sample}: {len(units)} units ({listed}) will be merged into one sample; confirm they are "
-                "the same biological sample and library, or give them different sample names"
-            )
-        proposal.units.extend(units)
-    if not proposal.checksum_files:
+    return pairs
+
+
+def propose_unit(sample: str, unit: str, mates: dict[str, Found], proposal: Proposal) -> dict | None:
+    """The units.tsv row of one read pair; None when a mate is missing."""
+    if set(mates) != {"1", "2"}:
+        only = next(iter(mates.values()))
+        proposal.ambiguities.append(f"Read {only.read} has no partner: {only.path}")
+        return None
+    one, two = mates["1"], mates["2"]
+    notes = []
+    if one.first_read and two.first_read and one.first_read != two.first_read:
+        notes.append("first read names differ")
         proposal.ambiguities.append(
-            "No provider checksum file found; transfers cannot be verified against the provider"
+            f"{sample}: first read names differ between {one.path.name} and {two.path.name}"
         )
-    return proposal
+    if not one.md5 or not two.md5:
+        notes.append("no provider md5")
+    if not SAMPLE_ID.match(sample):
+        notes.append("sample name needs renaming")
+        proposal.ambiguities.append(
+            f"Sample name {sample!r} has characters the workflow does not accept; rename it in units.tsv"
+        )
+    return {
+        "sample": sample,
+        "unit": unit,
+        "read1": str(one.path),
+        "read2": str(two.path),
+        "read1_md5": one.md5,
+        "read2_md5": two.md5,
+        "notes": "; ".join(notes),
+    }
+
+
+def merge_question(sample: str, units: list[dict]) -> str:
+    listed = ", ".join(f"{unit['unit']} ({Path(unit['read1']).parent.name})" for unit in units)
+    return (
+        f"{sample}: {len(units)} units ({listed}) will be merged into one sample; confirm they are "
+        "the same biological sample and library, or give them different sample names"
+    )
 
 
 def write_proposal(proposal: Proposal, directories: list[Path], out: Path) -> list[Path]:
