@@ -1,0 +1,25 @@
+name: cooccurrence_network
+title: {zh: 共现网络, en: Co-occurrence network}
+question:
+  zh: 哪些类群总是一起变多变少，这张关系网长什么样，各组一样吗？
+  en: Which taxa rise and fall together, and what does the network look like in each group?
+inputs:
+  abundance: {required: true, zh: 原始计数的丰度表，第一列是特征编号，其余每列一个样品, en: Read counts of features by samples}
+  groups: {required: true, zh: 分组表，要有 sample 列, en: One row per sample}
+  taxonomy: {required: false, zh: 分类表，用来写出类群名, en: Names shown next to the feature ids}
+settings:
+  group: {default: "", zh: 分组列；每组单独建一张网，不写就全部样品建一张, en: One network per group of this column}
+  block: {default: "", zh: 区组或样地列；同一区组同一组的几个样品先合并成一个, en: Block or plot column}
+  min_samples: {default: 15, zh: 建一张网至少要几个独立样品, en: Independent samples needed per network}
+  min_prevalence: {default: 0.5, zh: 至少在多大比例的样品里测到的类群才进网络, en: Prevalence needed in a network}
+  max_features: {default: 200, zh: 最多用平均丰度最高的几个类群, en: Most abundant features used}
+  false_edges: {default: 0.05, zh: 边里允许有多大比例是偶然造成的, en: Expected share of chance edges}
+  draws: {default: 30, zh: 由计数估计真实比例时的抽样次数, en: Dirichlet draws}
+  permutations: {default: 300, zh: 定阈值和比较各组时的置换次数, en: Permutations for thresholds and comparisons}
+  seed: {default: 1, zh: 随机种子, en: Random seed}
+outputs: [edges.tsv, nodes.tsv, topology.tsv, group_comparison.tsv, network.graphml, network.pdf, network.png, roles.pdf, roles.png, summary.json]
+tools:
+- {name: NetworkX, version: "3.5", licence: BSD-3-Clause, citation: "Hagberg et al. 2008 Proc. 7th Python in Science Conf., 11-15"}
+example:
+  inputs: {abundance: modules/cooccurrence_network/example/abundance.tsv, groups: modules/cooccurrence_network/example/groups.tsv}
+  settings: {group: land_use, permutations: 60, draws: 5}

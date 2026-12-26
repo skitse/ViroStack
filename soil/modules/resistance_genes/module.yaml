@@ -1,0 +1,25 @@
+name: resistance_genes
+title: {zh: 抗生素抗性基因, en: Antibiotic resistance genes}
+question:
+  zh: 抗生素抗性基因有多少，属于哪些药物类别和机制，各组一样吗？
+  en: How abundant are antibiotic resistance genes, by drug class and mechanism, and do groups differ?
+inputs:
+  gene_abundance: {required: true, zh: 完整的基因丰度表，第一列是基因编号，其余每列一个样品；最好是 TPM（基因目录模块的 tpm.tsv）, en: Abundance of every gene by samples, preferably TPM}
+  groups: {required: true, zh: 分组表，要有 sample 列, en: One row per sample}
+  resistance: {required: false, zh: 已有的注释结果：AMRFinderPlus 的表格，或 RGI main 的 txt；给了它就不再重新注释, en: Table of AMRFinderPlus or RGI main; skips the annotation}
+  proteins: {required: false, zh: 蛋白序列 FASTA，基因编号要和丰度表一致（基因目录模块的 catalog.faa）；没有现成注释时提供, en: Protein sequences to annotate when there is no table}
+  amr_database: {required: false, zh: AMRFinderPlus 数据库文件夹（用 amrfinder_update -d 文件夹 下载，约 200 MB）；和 proteins 一起提供, en: Folder of the AMRFinderPlus database; needed with proteins}
+  gene_ko: {required: false, zh: 基因的 KO 注释（两列：基因编号、KO）；有它才能换算成平均每个基因组几份, en: KO of every gene; allows copies per genome}
+settings:
+  group: {default: "", zh: 按哪一列分组比较；空着就只描述，不比较, en: Column of the groups to compare; empty for a description only}
+  block: {default: "", zh: 区组列，比如样地编号, en: Block column}
+  total_reads: {default: "", zh: 分组表里哪一列是每个样品的 reads 总数；填了就按每百万 reads 换算（这时丰度表要给 reads 计数）, en: Column of the groups table with the reads of every sample; gives counts per million reads}
+  min_samples: {default: 3, zh: 每组至少几个独立样品才参加比较, en: Fewest independent samples of a compared group}
+  threads: {default: 4, zh: 注释时用几个 CPU 核, en: CPU threads for the annotation}
+outputs: [classes.tsv, mechanisms.tsv, genes.tsv, comparison.tsv, annotation.tsv, classes.pdf, classes.png, mechanisms.pdf, mechanisms.png, summary.json]
+tools:
+- {name: AMRFinderPlus, version: 4.2.22, licence: Public domain, citation: "Feldgarden et al. 2021 Sci. Rep. 11:12728"}
+- {name: "RGI and CARD (results are read, not run)", version: "6", licence: free for academic use, citation: "Alcock et al. 2023 Nucleic Acids Res. 51:D690-D699"}
+example:
+  inputs: {gene_abundance: modules/resistance_genes/example/tpm.tsv, groups: example/groups.tsv, proteins: modules/resistance_genes/example/proteins.faa, amr_database: modules/resistance_genes/example/database, gene_ko: modules/resistance_genes/example/gene_ko.tsv}
+  settings: {group: land_use, block: plot}

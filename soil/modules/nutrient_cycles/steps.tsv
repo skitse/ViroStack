@@ -1,0 +1,43 @@
+step	cycle	name_zh	name_en	genes	definition	basis	number_checked	note_zh
+nitrogen_fixation	N	固氮（N2→NH4+）	Nitrogen fixation	nifHDK / vnfDKGH	K02588+K02586+K02591-K00531|K22896+K22897+K22898+K22899	M00175	yes	nifH 有不固氮的同源基因，所以三个亚基都要看
+ammonia_or_methane_oxidation	N;C	氨氧化或甲烷氧化（amoABC 和 pmoABC 分不开）	Ammonia or methane oxidation	amoABC / pmoABC	K10944+K10945+K10946	M00528; M00174	yes	两种酶同源，KEGG 给的是同一组编号；要分开需要对 amoA/pmoA 序列建树
+hydroxylamine_oxidation	N	羟胺氧化（NH2OH→NO2-，氨氧化细菌）	Hydroxylamine oxidation	hao	K10535	M00528	yes	氨氧化古菌没有这个基因；厌氧氨氧化菌和部分甲烷氧化菌也有
+nitrate_reduction	N	硝酸盐还原为亚硝酸盐（反硝化和异化还原共用；narGH 和亚硝酸盐氧化 nxrAB 分不开）	Nitrate reduction to nitrite	narGHI / nxrAB, napAB	K00370+K00371-K00374|K02567+K02568	M00529; M00530; M00804	yes	narGH 与亚硝酸盐氧化的 nxrAB 是同一组编号，方向看不出来
+nitrite_reduction_to_NO	N	亚硝酸盐还原为 NO（反硝化）	Nitrite reduction to NO	nirK, nirS	K00368|K15864	M00529	yes	一些氨氧化微生物也有 nirK
+nitric_oxide_reduction	N	NO 还原为 N2O（反硝化）	Nitric oxide reduction	norBC	K04561+K02305	M00529	yes	只含单亚基 qNor 的微生物缺 norC
+nitrous_oxide_reduction	N	N2O 还原为 N2（反硝化最后一步）	Nitrous oxide reduction	nosZ	K00376	M00529	yes	唯一已知消耗 N2O 的步骤
+nitrite_ammonification	N	亚硝酸盐异化还原为铵（DNRA）	Dissimilatory nitrite reduction to ammonium	nirBD, nrfAH	K00362+K00363|K03385+K15876	M00530	yes	nirBD 也参与同化；nrfAH 更专一
+assimilatory_nitrate_reduction	N	同化硝酸盐还原（NO3-→NO2-）	Assimilatory nitrate reduction	narB, NR, nasA	K00367|K10534|K00372-K00360	M00531	yes	
+assimilatory_nitrite_reduction	N	同化亚硝酸盐还原（NO2-→NH4+）	Assimilatory nitrite reduction	nirA, NIT-6, nasDE	K00366|K17877|K26139+K26138	M00531	yes	
+anammox	N	厌氧氨氧化（肼合成和氧化）	Anammox	hzsCBA, hdh	K20932+K20933+K20934+K20935	M00973	yes	
+urea_hydrolysis	N	尿素水解（尿素→NH4+）	Urea hydrolysis	ureABC	K01428+K01429/K14048+K01430/K14048	EC 3.5.1.5; R13420	yes	ureAB 融合成一个基因时同时算作两个亚基
+calvin_cycle	C	卡尔文循环固碳（CO2→有机碳）	CO2 fixation, Calvin cycle	cbbL, prkB	K01601+K00855-K01602	M00165	yes	cbbL 编号里混有不固碳的类似蛋白，所以要求同时有 prkB
+reductive_TCA	C	还原性三羧酸循环固碳	CO2 fixation, reductive TCA cycle	aclAB	K15230+K15231	M00173	yes	
+hydroxybutyrate_cycle	C	羟基丙酸/羟基丁酸途径固碳（多为氨氧化古菌）	CO2 fixation, hydroxybutyrate cycles	abfD	K14534	M00375; M00374	yes	少数发酵细菌也有
+acetyl_CoA_pathway	C	乙酰辅酶 A 途径（固碳或产乙酸，双向）	Acetyl-CoA pathway	acsB	K14138	M00377	yes	同一套酶可以反向氧化乙酸
+cellulose_degradation	C	纤维素分解	Cellulose degradation	endoglucanase, cbhA	K01179|K19668	EC 3.2.1.4; EC 3.2.1.91	yes	更细的分类用碳水化合物酶模块
+xylan_degradation	C	半纤维素（木聚糖）分解	Xylan degradation	xynA	K01181	EC 3.2.1.8	no	
+chitin_degradation	C	几丁质分解	Chitin degradation	chitinase	K01183	EC 3.2.1.14	yes	
+starch_degradation	C	淀粉分解	Starch degradation	amyA	K01176	EC 3.2.1.1	yes	
+methanogenesis	C	产甲烷最后一步（也可能反向，厌氧氧化甲烷）	Methanogenesis	mcrABG	K00399+K00401+K00402	M00567	yes	厌氧甲烷氧化古菌用同一种酶反向进行
+soluble_methane_monooxygenase	C	甲烷氧化（可溶性甲烷单加氧酶，专一）	Methane oxidation, soluble enzyme	mmoXYZ	K16157+K16158+K16159	M00174	yes	只有一部分甲烷氧化菌有
+methanol_oxidation	C	甲醇氧化	Methanol oxidation	mxaF, xoxF	K14028|K23995	M00174	yes	不吃甲烷的甲基营养菌也有
+CO_oxidation	C	一氧化碳氧化	Carbon monoxide oxidation	coxLMS	K03520+K03519+K03518	Quiza et al. 2014	yes	编号里混有不氧化 CO 的类似蛋白（II 型 coxL）
+alkaline_phosphatase	P	碱性磷酸酶（有机磷→磷酸盐）	Alkaline phosphatase	phoA, phoD, phoX	K01077|K01113|K07093	EC 3.1.3.1	partly	phoX 的编号 K07093 没能在线核对
+acid_phosphatase	P	酸性磷酸酶（有机磷→磷酸盐）	Acid phosphatase	phoN, acp	K09474|K01078	EC 3.1.3.2	no	
+phytase	P	植酸分解	Phytate degradation	phy, appA	K01083|K01093	EC 3.1.3.8; EC 3.1.3.26	yes	
+CP_lyase	P	膦酸盐分解（C-P 裂解酶）	Phosphonate degradation, C-P lyase	phnGHIJ	K06166+K06165+K06164+K06163	Dai et al. 2020	yes	
+phosphonatase	P	膦酸盐分解（膦酰乙醛水解酶）	Phosphonate degradation, phosphonatase	phnX	K05306	EC 3.11.1.1	yes	
+mineral_P_solubilisation	P	溶解无机磷（分泌葡糖酸）	Mineral phosphate solubilisation	gcd	K00117	Liang et al. 2020	yes	还需要辅因子 PQQ；有基因不等于一定分泌
+high_affinity_P_uptake	P	高亲和磷吸收（缺磷时用）	High-affinity phosphate uptake	pstSCAB	K02040+K02037+K02038+K02036	M00222	yes	
+low_affinity_P_uptake	P	低亲和磷吸收	Low-affinity phosphate uptake	pit	K16322|K03306	TCDB 2.A.20	yes	
+polyphosphate_synthesis	P	多聚磷酸盐合成（部分可反向）	Polyphosphate synthesis	ppk1, ppk2	K00937|K22468	EC 2.7.4.1	yes	ppk2 多数时候反向，用多聚磷酸盐合成 GTP/ATP
+polyphosphate_degradation	P	多聚磷酸盐分解	Polyphosphate degradation	ppx	K01524	EC 3.6.1.11	yes	
+sulfate_activation	S	硫酸盐活化（同化和异化共用，也可反向）	Sulfate activation	sat, cysND	K00958|K00956+K00957|K00955+K00957|K13811	M00176; M00596	yes	同化和异化还原共用；硫氧化菌里 sat 反向进行
+assimilatory_sulfate_reduction	S	同化硫酸盐还原（PAPS→SO3 2-）	Assimilatory sulfate reduction	cysH	K00390|K05907	M00176	yes	
+assimilatory_sulfite_reduction	S	同化亚硫酸盐还原（SO3 2-→S2-）	Assimilatory sulfite reduction	cysJI, sir	K00380+K00381|K00392	M00176	yes	
+dissimilatory_sulfate_reduction	S	异化硫酸盐还原（APS↔SO3 2-，可反向）	Dissimilatory APS reduction	aprAB	K00394+K00395	M00596	yes	硫氧化菌反向使用同一种酶
+dissimilatory_sulfite_reduction	S	异化亚硫酸盐还原（SO3 2-↔S2-，可反向）	Dissimilatory sulfite reduction	dsrAB	K11180+K11181	M00596	yes	硫氧化菌反向使用同一种酶（rdsrAB），编号分不开
+thiosulfate_oxidation	S	硫代硫酸盐氧化（SOX 系统）	Thiosulfate oxidation, SOX system	soxAXBYZ	K17222+K17223+K17224+K17226+K17227-K17225-K22622	M00595	yes	
+sulfide_oxidation	S	硫化物氧化（S2-→S0）	Sulfide oxidation	sqr, fccB	K17218|K17229	EC 1.8.5.4; EC 1.8.2.3	yes	
+organic_S_mineralisation	S	有机硫矿化（磺酸盐、硫酸酯）	Organic sulfur mineralisation	ssuD, arylsulfatase	K04091|K01130	EC 1.14.14.5; EC 3.1.6.1	yes	

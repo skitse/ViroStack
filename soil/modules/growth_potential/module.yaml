@@ -1,0 +1,23 @@
+name: growth_potential
+title: {zh: 基因组的生长潜力, en: Growth potential of genomes}
+question:
+  zh: 这些基因组最快能长多快，各组的群落里快长的占多少？
+  en: How fast could these genomes grow at best, and do the communities of the groups differ?
+inputs:
+  genes: {required: true, zh: 每个基因组一个编码序列 FASTA（SAMPLE.ffn，核酸，可以是 .gz），序列名后面要有注释说明（Prokka、Bakta、NCBI 的输出都可以）, en: One FASTA of coding sequences per genome, with the annotation's descriptions}
+  quality: {required: true, zh: 质量表，要有基因组名、完整度、污染度三列（CheckM、CheckM2 的输出都可以）, en: Quality table with genome, completeness and contamination}
+  ribosomal: {required: false, zh: 自己指定高表达基因的表（两列：基因组、基因编号）；不给就按序列名里的“ribosomal protein”找, en: Table of highly expressed genes; otherwise ribosomal proteins are found in the descriptions}
+  abundance: {required: false, zh: 每个基因组在每个样品里的丰度（第一列基因组名，其余每列一个样品）；给了才能算群落平均, en: Abundance of every genome in every sample; needed for community means}
+  groups: {required: false, zh: 分组表，要有 sample 列；和 abundance 一起给才能比较各组, en: One row per sample; with abundance it allows groups to be compared}
+settings:
+  group: {default: "", zh: 按哪一列分组比较；空着就只描述，不比较, en: Column of the groups to compare; empty for a description only}
+  block: {default: "", zh: 区组列，比如样地编号, en: Block column}
+  min_completeness: {default: 50.0, zh: 完整度低于这个百分比的基因组不用, en: Genomes below this completeness are not used}
+  max_contamination: {default: 5.0, zh: 污染度高于这个百分比的基因组不用, en: Genomes above this contamination are not used}
+  min_ribosomal: {default: 10, zh: 至少要找到几个核糖体蛋白基因才算得出密码子偏好, en: Fewest ribosomal proteins needed}
+  min_samples: {default: 3, zh: 每组至少几个独立样品才参加比较, en: Fewest independent samples of a compared group}
+outputs: [genomes.tsv, samples.tsv, comparison.tsv, genomes.pdf, genomes.png, community.pdf, community.png, summary.json]
+tools: []
+example:
+  inputs: {genes: modules/growth_potential/example/genes, quality: modules/growth_potential/example/quality.tsv, abundance: modules/growth_potential/example/abundance.tsv, groups: example/groups.tsv}
+  settings: {group: land_use, block: plot}

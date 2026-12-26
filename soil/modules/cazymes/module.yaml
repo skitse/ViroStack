@@ -1,0 +1,25 @@
+name: cazymes
+title: {zh: 降解植物和真菌残体的酶, en: Carbohydrate-active enzymes}
+question:
+  zh: 降解纤维素、半纤维素、几丁质、果胶和木质素的基因有多少，各组一样吗？
+  en: How abundant are genes for breaking down cellulose, hemicellulose, chitin, pectin and lignin, and do groups differ?
+inputs:
+  gene_abundance: {required: true, zh: 完整的基因丰度表，第一列是基因编号，其余每列一个样品；最好是 TPM（基因目录模块的 tpm.tsv）, en: Abundance of every gene by samples, preferably TPM}
+  groups: {required: true, zh: 分组表，要有 sample 列, en: One row per sample}
+  cazymes: {required: false, zh: 已有的 dbCAN 结果表 overview.tsv（run_dbcan 3 到 5 版都可以）；给了它就不再重新注释, en: Overview table of run_dbcan 3 to 5; skips the annotation}
+  proteins: {required: false, zh: 蛋白序列 FASTA，基因编号要和丰度表一致（基因目录模块的 catalog.faa）；没有现成注释时提供, en: Protein sequences to annotate when there is no overview table}
+  cazyme_database: {required: false, zh: dbCAN 数据库文件夹（用 run_dbcan database --db_dir 文件夹 下载，几个 GB）；和 proteins 一起提供, en: Folder of the dbCAN database; needed with proteins}
+  gene_ko: {required: false, zh: 基因的 KO 注释（两列：基因编号、KO）；有它才能换算成平均每个基因组几份, en: KO of every gene; allows copies per genome}
+settings:
+  group: {default: "", zh: 按哪一列分组比较；空着就只描述，不比较, en: Column of the groups to compare; empty for a description only}
+  block: {default: "", zh: 区组列，比如样地编号, en: Block column}
+  min_samples: {default: 3, zh: 每组至少几个独立样品才参加比较, en: Fewest independent samples of a compared group}
+  threads: {default: 4, zh: 注释时用几个 CPU 核, en: CPU threads for the annotation}
+outputs: [substrates.tsv, families.tsv, genes.tsv, comparison.tsv, overview.tsv, substrates.pdf, substrates.png, families.pdf, families.png, summary.json]
+tools:
+- {name: run_dbcan, version: 5.2.9, licence: GPL-3.0, citation: "Zheng et al. 2023 Nucleic Acids Res. 51:W115-W121"}
+- {name: DIAMOND, version: "2.2", licence: GPL-3.0, citation: "Buchfink et al. 2021 Nat. Methods 18:366-368"}
+- {name: PyHMMER, version: "0.12", licence: MIT, citation: "Larralde & Zeller 2023 Bioinformatics 39:btad214"}
+example:
+  inputs: {gene_abundance: modules/cazymes/example/tpm.tsv, groups: example/groups.tsv, proteins: modules/cazymes/example/proteins.faa, cazyme_database: modules/cazymes/example/database, gene_ko: modules/cazymes/example/gene_ko.tsv}
+  settings: {group: land_use, block: plot}

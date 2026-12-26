@@ -115,6 +115,48 @@ def group_labels(groups: pd.DataFrame, column: str) -> pd.Series:
     return labels
 
 
+def repeated_samples(groups: pd.DataFrame, labels: pd.Series, skip: Iterable[str] = ()) -> dict:
+    """Columns where one value covers several samples of one group: {column: [(value, [samples]), ...]}.
+
+    Several samples from one plot, or several sequencing runs of one sample, are repeats of one unit. Tested
+    as if they were independent samples, they make differences that are not there look certain. The columns
+    already used (the group, the block, the covariates) are given in ``skip``.
+    """
+    found = {}
+    for column in groups.columns:
+        if column in skip:
+            continue
+        values = groups[column].astype(object).where(~groups[column].isin(MISSING))
+        if values.isna().any() or values.nunique() < 2 or values.nunique() == len(values):
+            continue
+        repeats = []
+        for (value, _), members in groups.groupby([values, labels], sort=False):
+            if len(members) > 1:
+                repeats.append((value, list(members.index)))
+        if repeats:
+            found[column] = sorted(repeats, key=lambda pair: (-len(pair[1]), str(pair[0])))
+    return found
+
+
+def repeats_limit(groups: pd.DataFrame, labels: pd.Series, skip: Iterable[str], what: str) -> list[dict]:
+    """A limit for every column that looks like repeated sampling; ``what`` is what would be reported wrongly."""
+    limits = []
+    for column, found in repeated_samples(groups, labels, skip).items():
+        listed = "、".join(f"{value}（{len(members)} 个）" for value, members in found[:3])
+        more = "，等等" if len(found) > 3 else ""
+        limits.append(
+            {
+                "zh": f"分组表的 {column} 列里，同一个取值有好几个样品：{listed}{more}。如果这是同一块地或同一份样品重复取的，"
+                f"它们不是各自独立的样品，现在却被当成独立的来比较，很容易报出本来没有的{what}；"
+                f"请加 --set block={column} 重跑，让它们先合并成一个单位。如果它们确实是各自独立的样品，可以不管这条。",
+                "en": f"Several samples share one value of {column!r} in one group: {listed}. If these are repeated samples "
+                f"of one plot they are not independent, and comparing them as such reports differences that are not "
+                f"there; rerun with --set block={column}.",
+            }
+        )
+    return limits
+
+
 def numeric_variables(groups: pd.DataFrame, columns: Iterable[str]) -> pd.DataFrame:
     """Environmental variables as floats; missing cells become NaN and stay the caller's decision."""
     result = {}
@@ -155,9 +197,63 @@ def adjust_pvalues(values: Sequence[float]) -> np.ndarray:
     return out
 
 
+def use_fonts() -> None:
+    """Let matplotlib draw Chinese group and taxon names; Latin text keeps the default font."""
+    font = Path.home() / ".soil/fonts/NotoSansCJKsc-Regular.ttf"
+    try:
+        import matplotlib
+        from matplotlib import font_manager
+    except ImportError:
+        return
+    if font.is_file():
+        font_manager.fontManager.addfont(str(font))
+        name = font_manager.FontProperties(fname=str(font)).get_name()
+        matplotlib.rcParams["font.family"] = ["DejaVu Sans", name]
+
+
 def write_table(path: Path | str, frame: pd.DataFrame, index: bool = False) -> None:
     """Tab-separated, NA for missing, full precision."""
     frame.to_csv(path, sep="\t", index=index, na_rep="NA", lineterminator="\n")
+
+
+CHINESE_FONTS = (
+    "Noto Sans CJK SC",
+    "Noto Sans CJK JP",
+    "Source Han Sans SC",
+    "WenQuanYi Zen Hei",
+    "WenQuanYi Micro Hei",
+    "Microsoft YaHei",
+    "PingFang SC",
+    "Heiti SC",
+    "SimHei",
+)
+
+
+def chinese_font() -> str | None:
+    """The first installed font that can draw Chinese, or None.
+
+    Sample names, groups and the names of the steps are often Chinese; the fonts matplotlib ships with hold
+    no such letter, and a figure then shows a box for each one without saying so anywhere.
+    """
+    from matplotlib import font_manager
+
+    installed = {font.name for font in font_manager.fontManager.ttflist}
+    return next((name for name in CHINESE_FONTS if name in installed), None)
+
+
+def add_chinese_font(figure: Any) -> None:
+    """Let every label with Chinese in it fall back to a font that has those letters."""
+    from matplotlib.text import Text
+
+    name = chinese_font()
+    if name is None:
+        return
+    for text in figure.findobj(Text):
+        if any(ord(letter) > 0x2E80 for letter in text.get_text()):
+            family = text.get_fontfamily()
+            family = list(family) if isinstance(family, (list, tuple)) else [family]
+            if name not in family:
+                text.set_fontfamily([*family, name])
 
 
 def save_figure(figure: Any, stem: Path | str) -> list[str]:
@@ -165,7 +261,9 @@ def save_figure(figure: Any, stem: Path | str) -> list[str]:
     import matplotlib
 
     stem = Path(stem)
+    add_chinese_font(figure)
     with matplotlib.rc_context({"pdf.fonttype": 42, "svg.fonttype": "none"}):
+        add_chinese_font(figure)
         figure.savefig(f"{stem}.pdf", bbox_inches="tight", metadata={"CreationDate": None})
         figure.savefig(f"{stem}.png", bbox_inches="tight", dpi=300)
     return [f"{stem.name}.pdf", f"{stem.name}.png"]
@@ -252,6 +350,7 @@ def start(module_file: Path | str, argv: Sequence[str] | None = None) -> tuple[d
             parser.error(f"--set {item}: this module has {', '.join(defaults)}")
         settings[name] = yaml.safe_load(value)
     args.out.mkdir(parents=True, exist_ok=True)
+    use_fonts()
     return inputs, settings, args.out
 
 
@@ -266,3 +365,27 @@ def _plain(value: Any) -> Any:
     if isinstance(value, float) and not math.isfinite(value):
         return None
     return value
+
+
+def _use_chinese_font() -> None:
+    """Make the font available to every figure, not only to the ones saved from here.
+
+    A figure is laid out (tight_layout, draw) before it is saved, and the labels made then take the fonts
+    from the settings of matplotlib; without this the layout pass draws Chinese as boxes and says so in a
+    warning nobody reads.
+    """
+    try:
+        import matplotlib
+    except ImportError:  # a module that does not draw
+        return
+    name = chinese_font()
+    if name is None:
+        return
+    # A generic name like sans-serif stands for one font, so the fallback has to be in the family itself
+    family = matplotlib.rcParams["font.family"]
+    family = list(family) if isinstance(family, (list, tuple)) else [family]
+    if name not in family:
+        matplotlib.rcParams["font.family"] = [*family, name]
+
+
+_use_chinese_font()

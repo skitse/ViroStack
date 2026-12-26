@@ -19,5 +19,14 @@ if [ "$(cat "$base/stamp" 2>/dev/null || true)" != "$stamp" ]; then
   micromamba create -y -q -p "$base/env" -f envs/python.yaml
   echo "$stamp" > "$base/stamp"
 fi
+# Figures use this for group names in Chinese: the packaged font opens at its thinnest weight, so fix 400.
+if [ ! -s "$base/fonts/NotoSansCJKsc-Regular.ttf" ]; then
+  mkdir -p "$base/fonts"
+  "$base/env/bin/fonttools" varLib.instancer --quiet --update-name-table -o "$base/fonts/part.ttf" \
+    "$base/env/fonts/NotoSansCJKsc-VF.ttf" wght=400
+  mv "$base/fonts/part.ttf" "$base/fonts/NotoSansCJKsc-Regular.ttf"
+fi
 "$base/env/bin/python" -c "import skbio, sklearn, networkx, statsmodels, matplotlib"
+# Chinese group names in the figures.
+[ -s "$base/fonts/SoilSansSC.ttf" ] || "$base/env/bin/python" community/font.py "$base/fonts/SoilSansSC.ttf"
 echo 'ready: export PATH="$HOME/.soil/env/bin:$HOME/.soil/bin:$PATH" MAMBA_ROOT_PREFIX="$HOME/.soil/mamba"'

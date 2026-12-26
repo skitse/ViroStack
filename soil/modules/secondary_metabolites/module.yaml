@@ -1,0 +1,23 @@
+name: secondary_metabolites
+title: {zh: 次级代谢产物基因簇, en: Biosynthetic gene clusters}
+question:
+  zh: 微生物合成抗生素、铁载体等次级代谢产物的基因簇有哪些类型，各组一样多吗？
+  en: Which biosynthetic gene clusters do the communities hold, and do groups differ?
+inputs:
+  contigs: {required: true, zh: 组装结果文件夹，每个样品一个 FASTA（SAMPLE.fa，可以是 .gz）；不能是混合组装, en: Folder of assembled contigs with one FASTA per sample; not a co-assembly}
+  groups: {required: true, zh: 分组表，要有 sample 列, en: One row per sample}
+  gene_clusters: {required: false, zh: 已有的结果文件夹：GECCO 的 SAMPLE.clusters.tsv，或 antiSMASH 的 SAMPLE.json；给了就不再寻找, en: Folder of GECCO or antiSMASH results; skips the search}
+settings:
+  group: {default: "", zh: 按哪一列分组比较；空着就只描述，不比较, en: Column of the groups to compare; empty for a description only}
+  block: {default: "", zh: 区组列，比如样地编号, en: Block column}
+  min_contig: {default: 5000, zh: 短于这个长度的 contig 不用（bp）, en: Shortest contig used}
+  edge: {default: 1000, zh: 离 contig 末端不到这个距离就算不完整（bp，只用于 GECCO）, en: Distance from the end of a contig within which a cluster counts as cut, for GECCO}
+  min_samples: {default: 3, zh: 每组至少几个独立样品才参加比较, en: Fewest independent samples of a compared group}
+  threads: {default: 4, zh: 使用几个 CPU 核, en: CPU threads}
+outputs: [clusters.tsv, samples.tsv, types.tsv, comparison.tsv, clusters.pdf, clusters.png, relative.pdf, relative.png, summary.json]
+tools:
+- {name: GECCO, version: 0.11.0, licence: GPL-3.0, citation: "Carroll et al. 2021 bioRxiv 2021.05.03.442509"}
+- {name: "antiSMASH (results are read, not run)", version: 7 or 8, licence: AGPL-3.0, citation: "Blin et al. 2023 Nucleic Acids Res. 51:W46-W50"}
+example:
+  inputs: {contigs: modules/secondary_metabolites/example/contigs, groups: modules/secondary_metabolites/example/groups.tsv}
+  settings: {group: land_use}

@@ -1,0 +1,24 @@
+name: indicator_taxa
+title: {zh: 指示类群和核心类群, en: Indicator and core taxa}
+question:
+  zh: 看到哪些类群就能猜出样品来自哪一组？哪些类群几乎每个样品都有？
+  en: Which taxa tell which group a sample comes from, and which are present almost everywhere?
+inputs:
+  abundance: {required: true, zh: 丰度表，第一列是特征编号，其余每列一个样品, en: Features by samples}
+  groups: {required: true, zh: 分组表，要有 sample 列, en: One row per sample}
+  taxonomy: {required: false, zh: 分类表，用来写出类群名, en: Names shown next to the feature ids}
+settings:
+  group: {default: group, zh: 用分组表的哪一列分组, en: Grouping column}
+  block: {default: "", zh: 区组或样地列；同一区组同一组的样品先平均，置换只在区组内进行, en: Block or plot column}
+  combine_groups: {default: true, zh: 超过两组时，是否也找几个组共同的指示类群, en: Also consider combinations of groups}
+  permutations: {default: 9999, zh: 置换次数, en: Permutations}
+  alpha: {default: 0.05, zh: 校正后 p 值的界限, en: Limit for the adjusted p value}
+  min_prevalence: {default: 0.1, zh: 至少在多大比例的独立样品里测到才检验（同时不少于 3 个）, en: Detected in at least this share of units}
+  core_prevalence: {default: 0.8, zh: 核心类群至少出现在多大比例的样品里, en: Prevalence of a core taxon}
+  core_abundance: {default: 0.1, zh: 核心类群的平均相对丰度至少百分之几, en: Mean share of a core taxon in percent}
+  seed: {default: 1, zh: 随机种子, en: Random seed}
+outputs: [indicators.tsv, core_taxa.tsv, core_thresholds.tsv, indicators.pdf, indicators.png, core_thresholds.pdf, core_thresholds.png, summary.json]
+tools: []
+example:
+  inputs: {abundance: example/abundance.tsv, groups: example/groups.tsv, taxonomy: example/taxonomy.tsv}
+  settings: {group: land_use, block: plot}

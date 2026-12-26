@@ -1,0 +1,10 @@
+#node_id	parent_node_id	gene_symbol	hmm_id	hmm_tc1	hmm_tc2	blastrule_complete_ident	blastrule_complete_wp_coverage	blastrule_complete_br_coverage	blastrule_partial_ident	blastrule_partial_wp_coverage	blastrule_partial_br_coverage	reportable	type	subtype	class	subclass	family_name
+ALL			-	0	0	0	0	0	0	0	0	0					ALL
+AMR	ALL		-	0	0	0	0	0	0	0	0	0	AMR	AMR			AMR
+STRESS	ALL		-	0	0	0	0	0	0	0	0	0	STRESS	STRESS			STRESS
+blaDemo	AMR	blaDemo	DEMO00001.1	150	150	0	0	0	0	0	0	2	AMR	AMR	BETA-LACTAM	CEPHALOSPORIN	class A beta-lactamase Demo
+tetDemo	AMR	tetDemo	DEMO00002.1	150	150	0	0	0	0	0	0	2	AMR	AMR	TETRACYCLINE	TETRACYCLINE	tetracycline efflux MFS transporter Demo
+ermDemo	AMR	ermDemo	DEMO00003.1	150	150	0	0	0	0	0	0	2	AMR	AMR	LINCOSAMIDE/MACROLIDE/STREPTOGRAMIN	LINCOSAMIDE/MACROLIDE/STREPTOGRAMIN	23S rRNA (adenine(2058)-N(6))-methyltransferase Demo
+aacDemo	AMR	aacDemo	DEMO00004.1	150	150	0	0	0	0	0	0	2	AMR	AMR	AMINOGLYCOSIDE	GENTAMICIN	aminoglycoside N-acetyltransferase Demo
+mexDemo	AMR	mexDemo	DEMO00005.1	150	150	0	0	0	0	0	0	1	AMR	AMR	EFFLUX	EFFLUX	multidrug efflux RND transporter permease subunit Demo
+merDemo	STRESS	merDemo	DEMO00006.1	150	150	0	0	0	0	0	0	1	STRESS	STRESS	MERCURY	MERCURY	mercury(II) reductase Demo

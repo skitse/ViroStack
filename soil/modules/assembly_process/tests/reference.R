@@ -1,0 +1,15 @@
+suppressMessages({library(picante);library(minpack.lm);library(jsonlite)})
+a<-commandArgs(TRUE); set.seed(7)
+tr<-rtree(40); tr$tip.label<-paste0("F",1:40)
+x<-matrix(rnbinom(40*6,size=.3,mu=20),6,40,dimnames=list(paste0("S",1:6),tr$tip.label))
+write.tree(tr,file.path(a[1],"reference.nwk"),digits=12)
+write.table(cbind(feature=colnames(x),as.data.frame(t(x))),file.path(a[1],"reference.tsv"),sep="\t",quote=FALSE,row.names=FALSE)
+b<-as.matrix(comdistnt(x,cophenetic(tr),abundance.weighted=TRUE))
+# neutral
+N<-1000; p<-c(10^seq(-4.5,-1,length.out=60)); set.seed(3)
+y<-sapply(p,function(q) {f<-rbeta(20,N*.1*q,N*.1*(1-q)); rbinom(20,N,f)})
+y<-cbind(y,N-rowSums(y)); stopifnot(all(y>=0))
+P<-colMeans(y)/N; F<-colMeans(y>0); k<-P>0;P<-P[k];F<-F[k]
+fit<-nlsLM(F~pbeta(1/N,N*m*P,N*m*(1-P),lower.tail=FALSE),start=list(m=.1),control=nls.lm.control(ftol=1e-14,ptol=1e-14))
+colnames(y)<-paste0("N",1:ncol(y)); write.table(cbind(feature=colnames(y),as.data.frame(t(y))),file.path(a[1],"reference_neutral.tsv"),sep="\t",quote=FALSE,row.names=FALSE,col.names=c("feature",paste0("S",1:20)))
+write(toJSON(list(picante=as.character(packageVersion("picante")),minpack=as.character(packageVersion("minpack.lm")),bmntd=b,distance=cophenetic(tr)[1:8,1:8],distance_names=tr$tip.label[1:8],m=unname(coef(fit)),r2=1-sum(resid(fit)^2)/sum((F-mean(F))^2)),digits=12,auto_unbox=TRUE),file.path(a[1],"reference.json"))

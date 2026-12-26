@@ -1,0 +1,1219 @@
+{
+ "version": "8.0.4",
+ "schema": 4,
+ "records": [
+  {
+   "id": "S5_1",
+   "features": [
+    {
+     "type": "region",
+     "location": "[3876:21302](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "terpene"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "(PT_phytoene_like or phytoene_synt or Lycopene_cycl or Lycopene_cycl_fung or T1TS or T1TS_KS or T2TS or TS_UbiA or TS_Pyr4)"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[3876:21302](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "terpene"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[13876:21300](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "(PT_phytoene_like or phytoene_synt or Lycopene_cycl or Lycopene_cycl_fung or T1TS or T1TS_KS or T2TS or TS_UbiA or TS_Pyr4)"
+      ],
+      "neighbourhood": [
+       "10000"
+      ],
+      "product": [
+       "terpene"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 21302
+  },
+  {
+   "id": "S5_2",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:26908](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:26908](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "NRPS"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[19911:26658](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "neighbourhood": [
+       "20000"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 26908
+  },
+  {
+   "id": "S5_3",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:9612](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:9612](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "NRPS"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[194:8624](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "neighbourhood": [
+       "20000"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 9612
+  },
+  {
+   "id": "S5_4",
+   "features": [],
+   "length": 11593
+  },
+  {
+   "id": "S5_5",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:10435](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:10435](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "NRPS"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[3658:10402](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "neighbourhood": [
+       "20000"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 10435
+  },
+  {
+   "id": "S5_6",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:23735](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:23735](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "NRPS"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[447:8850](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "neighbourhood": [
+       "20000"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 23735
+  },
+  {
+   "id": "S5_7",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:8279](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "T1PKS"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "cds(PKS_AT and (PKS_KS or ene_KS or mod_KS or hyb_KS or itr_KS or tra_KS))"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:8279](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "PKS"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[2064:8277](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "cds(PKS_AT and (PKS_KS or ene_KS or mod_KS or hyb_KS or itr_KS or tra_KS))"
+      ],
+      "neighbourhood": [
+       "20000"
+      ],
+      "product": [
+       "T1PKS"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 8279
+  },
+  {
+   "id": "S5_8",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:16879](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "T1PKS"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "cds(PKS_AT and (PKS_KS or ene_KS or mod_KS or hyb_KS or itr_KS or tra_KS))"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:16879](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "PKS"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[4265:6785](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "cds(PKS_AT and (PKS_KS or ene_KS or mod_KS or hyb_KS or itr_KS or tra_KS))"
+      ],
+      "neighbourhood": [
+       "20000"
+      ],
+      "product": [
+       "T1PKS"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 16879
+  },
+  {
+   "id": "S5_9",
+   "features": [
+    {
+     "type": "region",
+     "location": "[1770:17763](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "terpene"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "(PT_phytoene_like or phytoene_synt or Lycopene_cycl or Lycopene_cycl_fung or T1TS or T1TS_KS or T2TS or TS_UbiA or TS_Pyr4)"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[1770:17763](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "terpene"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[11770:16794](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "(PT_phytoene_like or phytoene_synt or Lycopene_cycl or Lycopene_cycl_fung or T1TS or T1TS_KS or T2TS or TS_UbiA or TS_Pyr4)"
+      ],
+      "neighbourhood": [
+       "10000"
+      ],
+      "product": [
+       "terpene"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 17763
+  },
+  {
+   "id": "S5_10",
+   "features": [],
+   "length": 32743
+  },
+  {
+   "id": "S5_11",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:15912](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "T1PKS"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "cds(PKS_AT and (PKS_KS or ene_KS or mod_KS or hyb_KS or itr_KS or tra_KS))"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:15912](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "PKS"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[960:13862](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "cds(PKS_AT and (PKS_KS or ene_KS or mod_KS or hyb_KS or itr_KS or tra_KS))"
+      ],
+      "neighbourhood": [
+       "20000"
+      ],
+      "product": [
+       "T1PKS"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 15912
+  },
+  {
+   "id": "S5_12",
+   "features": [],
+   "length": 16616
+  },
+  {
+   "id": "S5_13",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:7614](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "terpene"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "(PT_phytoene_like or phytoene_synt or Lycopene_cycl or Lycopene_cycl_fung or T1TS or T1TS_KS or T2TS or TS_UbiA or TS_Pyr4)"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:7614](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "terpene"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[4859:7613](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "(PT_phytoene_like or phytoene_synt or Lycopene_cycl or Lycopene_cycl_fung or T1TS or T1TS_KS or T2TS or TS_UbiA or TS_Pyr4)"
+      ],
+      "neighbourhood": [
+       "10000"
+      ],
+      "product": [
+       "terpene"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 7614
+  },
+  {
+   "id": "S5_14",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:10082](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "terpene"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "(PT_phytoene_like or phytoene_synt or Lycopene_cycl or Lycopene_cycl_fung or T1TS or T1TS_KS or T2TS or TS_UbiA or TS_Pyr4)"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:10082](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "terpene"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[308:4567](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "(PT_phytoene_like or phytoene_synt or Lycopene_cycl or Lycopene_cycl_fung or T1TS or T1TS_KS or T2TS or TS_UbiA or TS_Pyr4)"
+      ],
+      "neighbourhood": [
+       "10000"
+      ],
+      "product": [
+       "terpene"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 10082
+  },
+  {
+   "id": "S5_15",
+   "features": [],
+   "length": 15182
+  },
+  {
+   "id": "S5_16",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:6752](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:6752](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "NRPS"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[2389:5707](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "neighbourhood": [
+       "20000"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 6752
+  },
+  {
+   "id": "S5_17",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:31281](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1",
+       "2"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "NRPS",
+       "NRPS-like"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)",
+       "cds((PP-binding or NAD_binding_4) and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:31281](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "NRPS"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[2836:11281](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "neighbourhood": [
+       "20000"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:22362](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "NRPS"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[1:2362](+)"
+      ],
+      "cutoff": [
+       "0"
+      ],
+      "detection_rule": [
+       "cds((PP-binding or NAD_binding_4) and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "neighbourhood": [
+       "20000"
+      ],
+      "product": [
+       "NRPS-like"
+      ],
+      "protocluster_number": [
+       "2"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 43501
+  },
+  {
+   "id": "S5_18",
+   "features": [],
+   "length": 16038
+  },
+  {
+   "id": "S5_19",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:48922](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:48922](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "NRPS"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[13265:28922](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "neighbourhood": [
+       "20000"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 50099
+  },
+  {
+   "id": "S5_20",
+   "features": [],
+   "length": 7872
+  },
+  {
+   "id": "S5_21",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:14187](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:14187](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "NRPS"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[2:14185](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "neighbourhood": [
+       "20000"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 14187
+  },
+  {
+   "id": "S5_22",
+   "features": [],
+   "length": 19296
+  },
+  {
+   "id": "S5_23",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:14258](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:14258](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "NRPS"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[672:14257](+)"
+      ],
+      "cutoff": [
+       "20000"
+      ],
+      "detection_rule": [
+       "cds(Condensation and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "neighbourhood": [
+       "20000"
+      ],
+      "product": [
+       "NRPS"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 14258
+  },
+  {
+   "id": "S5_24",
+   "features": [
+    {
+     "type": "region",
+     "location": "[0:3460](+)",
+     "qualifiers": {
+      "candidate_cluster_numbers": [
+       "1"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "product": [
+       "NRPS-like"
+      ],
+      "region_number": [
+       "1"
+      ],
+      "rules": [
+       "cds((PP-binding or NAD_binding_4) and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "subregion_numbers": [],
+      "tool": [
+       "antismash"
+      ]
+     }
+    },
+    {
+     "type": "protocluster",
+     "location": "[0:3460](+)",
+     "qualifiers": {
+      "aStool": [
+       "rule-based-clusters"
+      ],
+      "category": [
+       "NRPS"
+      ],
+      "contig_edge": [
+       "True"
+      ],
+      "core_location": [
+       "[2:2015](+)"
+      ],
+      "cutoff": [
+       "0"
+      ],
+      "detection_rule": [
+       "cds((PP-binding or NAD_binding_4) and (AMP-binding or A-OX) and not alpha_am_amid)"
+      ],
+      "neighbourhood": [
+       "20000"
+      ],
+      "product": [
+       "NRPS-like"
+      ],
+      "protocluster_number": [
+       "1"
+      ],
+      "tool": [
+       "antismash"
+      ]
+     }
+    }
+   ],
+   "length": 3460
+  }
+ ]
+}

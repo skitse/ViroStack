@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import community as c  # noqa: E402
 
 UNCLASSIFIED, OTHER = "Unclassified", "Other"
+SPREAD = 30.0  # percentage points between the lowest and the highest sample of a group: worth saying
 
 
 def compose(abundance, taxonomy, rank, top):
@@ -81,21 +82,50 @@ def main(argv=None):
     c.write_table(out / "group_means.tsv", means, index=True)
     figures = draw(table, labels, out / "composition")
 
-    findings = []
+    findings, uneven = [], []
     for name in means.columns:
         first = means[name].drop([OTHER, UNCLASSIFIED], errors="ignore").sort_values(ascending=False).head(3)
-        zh = "、".join(f"{taxon}（{value:.1f}%）" for taxon, value in first.items())
-        en = ", ".join(f"{taxon} ({value:.1f}%)" for taxon, value in first.items())
+        here = table.loc[:, (labels == name).to_numpy()]
+        spans = {taxon: (here.loc[taxon].min(), here.loc[taxon].max()) for taxon in first.index}
+        zh = "、".join(
+            f"{taxon}（平均 {value:.1f}%，各样品 {spans[taxon][0]:.1f}–{spans[taxon][1]:.1f}%）"
+            for taxon, value in first.items()
+        )
+        en = ", ".join(
+            f"{taxon} ({value:.1f}% on average, {spans[taxon][0]:.1f}-{spans[taxon][1]:.1f}% across samples)"
+            for taxon, value in first.items()
+        )
         findings.append(
             {
                 "text": {
                     "zh": f"{name} 组平均占比最高的是 {zh}。",
                     "en": f"Highest mean share in {name}: {en}.",
                 },
-                "values": {"group": name, **first.to_dict()},
+                "values": {
+                    "group": name,
+                    **first.to_dict(),
+                    "lowest": {t: v[0] for t, v in spans.items()},
+                    "highest": {t: v[1] for t, v in spans.items()},
+                },
             }
         )
-    limits = [
+        uneven += [
+            f"{name} 组的 {taxon}（{low:.1f}–{high:.1f}%）"
+            for taxon, (low, high) in spans.items()
+            if high - low >= SPREAD and here.shape[1] > 1
+        ]
+    limits = []
+    if uneven:
+        limits.append(
+            {
+                "zh": f"组内样品之间差得很大：{'、'.join(uneven[:4])}。平均值代表不了每个样品，"
+                "看图上的每一根柱子更准；这样的平均值也容易被一两个样品带偏。",
+                "en": "Samples within a group differ widely ("
+                + "; ".join(uneven[:4])
+                + "), so the mean does not stand for every sample.",
+            }
+        )
+    limits += [
         {
             "zh": "这里只描述组成，没有做检验；组间差异是否可靠要看差异分析。",
             "en": "This describes composition only; whether groups differ is tested in the differential analysis.",

@@ -1,0 +1,22 @@
+name: venn_overlap
+title: {zh: 各组共有和特有的特征, en: Shared and unique features}
+question:
+  zh: 哪些特征是各组共有的，哪些只在一个组里有？特有的特征重要吗，还是碰巧没在别的组测到？
+  en: Which features do the groups share and which occur in one only? Do the unique ones matter, or were they merely missed elsewhere?
+inputs:
+  abundance: {required: true, zh: 丰度表，第一列是特征编号，其余每列一个样品；最好是 reads 数, en: Features by samples, preferably read counts}
+  groups: {required: true, zh: 分组表，要有 sample 列, en: One row per sample}
+  taxonomy: {required: false, zh: 分类表，用来在表和报告里写出类群名, en: Names shown next to the feature ids}
+settings:
+  group: {default: group, zh: 用分组表的哪一列分组, en: Grouping column}
+  block: {default: null, zh: 区组、地点一类的列：每个区组里各组都有样品时填, en: Block or site that holds samples of several groups}
+  unit: {default: null, zh: 同一块地重复取样时，写明它们属于哪块地的那一列, en: Column naming the plot that repeated samples belong to}
+  depth: {default: null, zh: 每个样品统一到多少条 reads；不填就用最浅的那个样品, en: Reads per sample; the shallowest sample if empty}
+  permutations: {default: 999, zh: 随机分组的次数, en: Random groupings to compare with}
+  seed: {default: 1, zh: 随机数种子, en: Random seed}
+outputs: [regions.tsv, groups.tsv, random_groups.tsv, features.tsv, overlap.pdf, overlap.png, unique_features.pdf, unique_features.png, summary.json]
+tools:
+- {name: SciPy, version: "1.16", licence: BSD-3-Clause, citation: "Virtanen et al. 2020, Nature Methods 17:261-272, doi:10.1038/s41592-019-0686-2"}
+example:
+  inputs: {abundance: example/abundance.tsv, groups: example/groups.tsv, taxonomy: example/taxonomy.tsv}
+  settings: {group: land_use, block: plot}

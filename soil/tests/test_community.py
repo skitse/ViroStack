@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -84,3 +85,41 @@ def test_summary_records_numbers_and_refuses_what_is_not_there(tmp_path):
         )
     with pytest.raises(ValueError, match="says why"):
         community.write_summary(tmp_path / "summary.json", **base, findings=[], state="not_applicable")
+
+
+def test_names_in_chinese_are_drawn_not_boxed(tmp_path):
+    """A figure of a soil study carries Chinese names; drawn in a font without them, each is a box."""
+    import warnings
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    if community.chinese_font() is None:
+        pytest.skip("no font for Chinese on this machine")
+    figure, axis = plt.subplots()
+    axis.set_xticks([0, 1], ["土壤 甲", "森 林"])  # made before the figure is saved
+    axis.set_ylabel("每百万条 reads")
+    axis.set_title("固氮（N2→NH4+）")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        figure.tight_layout()  # the layout pass draws the labels, and drew them as boxes
+        community.save_figure(figure, tmp_path / "x")
+    plt.close(figure)
+
+
+def test_a_column_of_repeated_sampling_is_found_and_a_paired_design_is_not():
+    frame = pd.DataFrame(
+        {
+            "group": ["a"] * 6 + ["b"] * 6,
+            "plot": [f"p{i // 3}" for i in range(12)],  # three samples of one plot, inside one group
+            "pair": [f"q{i % 6}" for i in range(12)],  # the same six plots in both groups: a paired design
+            "ph": [f"{5 + i / 10}" for i in range(12)],
+        },
+        index=[f"s{i}" for i in range(12)],
+    )
+    found = community.repeated_samples(frame, frame["group"], skip=["group"])
+    assert list(found) == ["plot"] and found["plot"][0] == ("p0", ["s0", "s1", "s2"])
+    limits = community.repeats_limit(frame, frame["group"], ["group"], "差别")
+    assert len(limits) == 1 and "--set block=plot" in limits[0]["zh"]

@@ -1,0 +1,22 @@
+name: alpha_diversity
+title: {zh: 样品内多样性, en: Alpha diversity}
+question:
+  zh: 每个样品里有多少种微生物、分布是否均匀，各组之间有没有差别？测序测够了吗？
+  en: How many taxa does a sample hold and how evenly, do the groups differ, and was sequencing deep enough?
+inputs:
+  abundance: {required: true, zh: 丰度表，第一列是特征编号，其余每列一个样品；最好是 reads 数, en: Features by samples, preferably read counts}
+  groups: {required: true, zh: 分组表，要有 sample 列, en: One row per sample}
+settings:
+  group: {default: group, zh: 用分组表的哪一列分组, en: Grouping column}
+  block: {default: null, zh: 区组、地点一类的列：每个区组里各组都有样品时填, en: Block or site that holds samples of several groups}
+  unit: {default: null, zh: 同一块地重复取样或同一样品重复测序时，填写明它们属于谁的那一列, en: Column naming the plot that repeated samples belong to}
+  depth: {default: null, zh: 每个样品统一到多少条 reads 再比较；不填就用最浅的那个样品, en: Reads per sample at which to compare; the shallowest sample if empty}
+  draws: {default: 200, zh: 算 Chao1 时随机抽样的次数, en: Random subsamples behind Chao1}
+  permutations: {default: 9999, zh: 置换检验的次数, en: Permutations of the check next to each test}
+  seed: {default: 1, zh: 随机数种子, en: Random seed}
+outputs: [diversity.tsv, tests.tsv, group_means.tsv, pairs.tsv, rarefaction.tsv, diversity.pdf, diversity.png, rarefaction.pdf, rarefaction.png, summary.json]
+tools:
+- {name: SciPy, version: "1.16", licence: BSD-3-Clause, citation: "Virtanen et al. 2020, Nature Methods 17:261-272, doi:10.1038/s41592-019-0686-2"}
+example:
+  inputs: {abundance: example/abundance.tsv, groups: example/groups.tsv}
+  settings: {group: land_use, block: plot}

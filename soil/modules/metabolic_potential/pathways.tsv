@@ -1,0 +1,32 @@
+pathway	title_zh	title_en	step	ko	note	genes_together	together_basis
+nitrogen_fixation	固氮	Nitrogen fixation	nifH	K02588	Dinitrogenase reductase	yes	nifHDK 在同一个 nif 操纵子里
+nitrogen_fixation	固氮	Nitrogen fixation	nifD	K02586	Dinitrogenase alpha	yes	nifHDK 在同一个 nif 操纵子里
+nitrogen_fixation	固氮	Nitrogen fixation	nifK	K02591	Dinitrogenase beta	yes	nifHDK 在同一个 nif 操纵子里
+ammonia_oxidation	氨氧化	Ammonia oxidation	amoA	K10944	amoA and pmoA share this K number	partly	amoCAB 在一个操纵子里，hao 在别处
+ammonia_oxidation	氨氧化	Ammonia oxidation	amoB	K10945	amoB and pmoB share this K number	partly	amoCAB 在一个操纵子里，hao 在别处
+ammonia_oxidation	氨氧化	Ammonia oxidation	amoC	K10946	amoC and pmoC share this K number	partly	amoCAB 在一个操纵子里，hao 在别处
+ammonia_oxidation	氨氧化	Ammonia oxidation	hao	K10535	Hydroxylamine dehydrogenase, bacteria only	partly	amoCAB 在一个操纵子里，hao 在别处
+denitrification	反硝化	Denitrification	nitrate reductase	K00370|K02567	narG or napA	no	nar、nir、nor、nos 各在一处
+denitrification	反硝化	Denitrification	nitrite reductase	K00368|K15864	nirK or nirS	no	nar、nir、nor、nos 各在一处
+denitrification	反硝化	Denitrification	nitric oxide reductase	K04561|K02305	norB or norC	no	nar、nir、nor、nos 各在一处
+denitrification	反硝化	Denitrification	nitrous oxide reductase	K00376	nosZ	no	nar、nir、nor、nos 各在一处
+dnra	硝酸异化还原为铵	Nitrate reduction to ammonium	nitrate reductase	K00370|K02567	narG or napA	no	nar/nap 和 nrf/nir 各在一处
+dnra	硝酸异化还原为铵	Nitrate reduction to ammonium	nitrite reductase to ammonium	K03385|K00362	nrfA or nirB	no	nar/nap 和 nrf/nir 各在一处
+urea_hydrolysis	尿素水解	Urea hydrolysis	ureA	K01430		yes	ureABC 在同一个 ure 操纵子里
+urea_hydrolysis	尿素水解	Urea hydrolysis	ureB	K01429		yes	ureABC 在同一个 ure 操纵子里
+urea_hydrolysis	尿素水解	Urea hydrolysis	ureC	K01428		yes	ureABC 在同一个 ure 操纵子里
+sulfate_reduction	异化硫酸盐还原	Dissimilatory sulfate reduction	sat	K00958		partly	aprAB 一处、dsrAB 一处，sat 常在附近
+sulfate_reduction	异化硫酸盐还原	Dissimilatory sulfate reduction	aprA	K00394		partly	aprAB 一处、dsrAB 一处，sat 常在附近
+sulfate_reduction	异化硫酸盐还原	Dissimilatory sulfate reduction	aprB	K00395		partly	aprAB 一处、dsrAB 一处，sat 常在附近
+sulfate_reduction	异化硫酸盐还原	Dissimilatory sulfate reduction	dsrA	K11180	Oxidative direction uses the same genes	partly	aprAB 一处、dsrAB 一处，sat 常在附近
+sulfate_reduction	异化硫酸盐还原	Dissimilatory sulfate reduction	dsrB	K11181	Oxidative direction uses the same genes	partly	aprAB 一处、dsrAB 一处，sat 常在附近
+methanogenesis	产甲烷	Methanogenesis	mcrA	K00399		yes	mcrBDCGA 在同一个操纵子里
+methanogenesis	产甲烷	Methanogenesis	mcrB	K00401		yes	mcrBDCGA 在同一个操纵子里
+methanogenesis	产甲烷	Methanogenesis	mcrG	K00402		yes	mcrBDCGA 在同一个操纵子里
+methane_oxidation	甲烷氧化	Methane oxidation	methane monooxygenase	K10944|K16157	pmoA or mmoX	yes	pmoCAB 在同一个操纵子里
+methane_oxidation	甲烷氧化	Methane oxidation	pmoB	K10945	Not needed by the soluble enzyme	yes	pmoCAB 在同一个操纵子里
+carbon_fixation_cbb	卡尔文循环固碳	Carbon fixation, Calvin cycle	rbcL	K01601		yes	rbcL 和 prkB 同属 cbb 操纵子
+carbon_fixation_cbb	卡尔文循环固碳	Carbon fixation, Calvin cycle	prkB	K00855	Phosphoribulokinase	yes	rbcL 和 prkB 同属 cbb 操纵子
+carbon_monoxide_oxidation	一氧化碳氧化	Carbon monoxide oxidation	coxL	K03520	Form I and form II are not told apart	no	只有一步
+phosphate_scavenging	有机磷矿化	Organic phosphorus mineralisation	alkaline phosphatase	K01113|K01077	phoD or phoA	no	phoD/phoA 和 ppk 各在一处
+phosphate_scavenging	有机磷矿化	Organic phosphorus mineralisation	ppk	K00937	Polyphosphate kinase	no	phoD/phoA 和 ppk 各在一处

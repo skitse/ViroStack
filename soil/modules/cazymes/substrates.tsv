@@ -1,0 +1,96 @@
+family	substrates	activity
+GH1	cellulose;hemicellulose;other	beta-glucosidase, beta-galactosidase, beta-mannosidase
+GH2	hemicellulose;pectin;chitin;other	beta-galactosidase, beta-mannosidase, exo-beta-glucosaminidase
+GH3	cellulose;hemicellulose;chitin;other	beta-glucosidase, beta-xylosidase, beta-N-acetylglucosaminidase
+GH4	other	alpha-glucosidase, alpha-galactosidase
+GH5	cellulose;hemicellulose;chitin;other	endoglucanase, mannanase, xylanase, chitosanase and more
+GH5_1	cellulose	endoglucanase, cellobiohydrolase
+GH5_2	cellulose	endoglucanase
+GH5_4	cellulose;hemicellulose	xyloglucanase, licheninase, endoglucanase
+GH5_5	cellulose	endoglucanase
+GH5_7	hemicellulose	endo-beta-1,4-mannanase
+GH5_8	hemicellulose	endo-beta-1,4-mannanase
+GH5_21	hemicellulose	endo-beta-1,4-xylanase
+GH6	cellulose	endoglucanase, cellobiohydrolase
+GH7	cellulose	endoglucanase, cellobiohydrolase
+GH8	cellulose;hemicellulose;chitin	endoglucanase, xylanase, chitosanase
+GH9	cellulose;hemicellulose;chitin	endoglucanase, cellobiohydrolase; also xyloglucanase, exo-beta-glucosaminidase
+GH10	hemicellulose	endo-beta-1,4-xylanase
+GH11	hemicellulose	endo-beta-1,4-xylanase
+GH12	cellulose;hemicellulose	endoglucanase, xyloglucanase
+GH13	other	alpha-amylase and other enzymes of starch and glycogen
+GH16	hemicellulose;other	xyloglucanase, licheninase, laminarinase, agarase
+GH18	chitin;other	chitinase; also endo-beta-N-acetylglucosaminidase
+GH19	chitin;other	chitinase; also lysozyme
+GH20	chitin;other	beta-N-acetylhexosaminidase
+GH23	other	lysozyme type G, peptidoglycan lyase
+GH26	hemicellulose	endo-beta-1,4-mannanase
+GH27	hemicellulose;other	alpha-galactosidase
+GH28	pectin	polygalacturonase
+GH29	other	alpha-fucosidase
+GH30	hemicellulose;other	xylanase, glucuronoxylanase; also glucosylceramidase, beta-1,6-glucanase
+GH30_7	hemicellulose	xylanase, glucuronoxylanase
+GH30_8	hemicellulose	glucuronoarabinoxylan endo-beta-1,4-xylanase
+GH31	hemicellulose;other	alpha-xylosidase, alpha-glucosidase
+GH35	hemicellulose;pectin;other	beta-galactosidase
+GH36	hemicellulose;other	alpha-galactosidase
+GH38	other	alpha-mannosidase
+GH39	hemicellulose;other	beta-xylosidase, alpha-L-iduronidase
+GH43	hemicellulose;pectin	beta-xylosidase, alpha-L-arabinofuranosidase, arabinanase
+GH44	cellulose;hemicellulose	endoglucanase, xyloglucanase
+GH45	cellulose	endoglucanase
+GH46	chitin	chitosanase
+GH48	cellulose	cellobiohydrolase, endoglucanase
+GH51	hemicellulose;pectin;cellulose	alpha-L-arabinofuranosidase, endoglucanase
+GH52	hemicellulose	beta-xylosidase
+GH53	pectin	endo-beta-1,4-galactanase
+GH54	hemicellulose;pectin	alpha-L-arabinofuranosidase
+GH62	hemicellulose	alpha-L-arabinofuranosidase
+GH67	hemicellulose	alpha-glucuronidase
+GH74	cellulose;hemicellulose	xyloglucanase, endoglucanase
+GH75	chitin	chitosanase
+GH78	pectin;other	alpha-L-rhamnosidase
+GH80	chitin	chitosanase
+GH88	pectin;other	unsaturated beta-glucuronyl hydrolase
+GH93	pectin	exo-alpha-L-1,5-arabinanase
+GH94	cellulose;chitin;other	cellobiose phosphorylase, chitobiose phosphorylase
+GH95	hemicellulose;other	alpha-fucosidase, alpha-galactosidase
+GH105	pectin;other	unsaturated rhamnogalacturonyl hydrolase
+GH106	pectin;other	alpha-L-rhamnosidase
+GH113	hemicellulose	beta-mannanase
+GH115	hemicellulose	alpha-glucuronidase of xylan
+GH116	cellulose;hemicellulose;other	beta-glucosidase, beta-xylosidase
+GH120	hemicellulose	beta-xylosidase
+GH124	cellulose	endoglucanase
+PL1	pectin	pectate lyase, pectin lyase
+PL2	pectin	pectate lyase
+PL3	pectin	pectate lyase
+PL4	pectin	rhamnogalacturonan endolyase
+PL9	pectin	pectate lyase, rhamnogalacturonan endolyase
+PL10	pectin	pectate lyase
+PL11	pectin	rhamnogalacturonan endolyase
+PL22	pectin	oligogalacturonate lyase
+CE1	hemicellulose;other	acetyl xylan esterase, feruloyl esterase; also mycolyltransferase
+CE2	hemicellulose;other	acetyl xylan esterase
+CE3	hemicellulose;other	acetyl xylan esterase
+CE4	hemicellulose;chitin;other	acetyl xylan esterase, chitin deacetylase, peptidoglycan deacetylase
+CE5	hemicellulose;other	acetyl xylan esterase, cutinase
+CE6	hemicellulose	acetyl xylan esterase
+CE7	hemicellulose;other	acetyl xylan esterase, cephalosporin-C deacetylase
+CE8	pectin	pectin methylesterase
+CE9	chitin;other	N-acetylglucosamine-6-phosphate deacetylase
+CE12	hemicellulose;pectin	rhamnogalacturonan acetylesterase, pectin acetylesterase, acetyl xylan esterase
+CE13	pectin	pectin acetylesterase
+CE14	chitin;other	diacetylchitobiose deacetylase; also mycothiol synthesis
+CE15	hemicellulose	glucuronoyl methylesterase, xylan-lignin bonds
+CE16	hemicellulose;other	acetylesterase
+AA1	lignin;other	laccase, multicopper oxidases
+AA2	lignin;other	manganese and lignin peroxidase; in bacteria mostly catalase-peroxidase
+AA3	lignin;cellulose;other	cellobiose dehydrogenase, aryl-alcohol oxidase, glucose oxidase
+AA4	lignin;other	vanillyl-alcohol oxidase
+AA5	lignin;other	glyoxal oxidase, galactose oxidase
+AA6	lignin;other	1,4-benzoquinone reductase
+AA9	cellulose;hemicellulose	lytic polysaccharide monooxygenase
+AA10	cellulose;chitin	lytic polysaccharide monooxygenase
+AA11	chitin	lytic polysaccharide monooxygenase
+AA13	other	lytic polysaccharide monooxygenase of starch

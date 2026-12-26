@@ -1,0 +1,18 @@
+name: nutrient_cycles
+title: {zh: 碳氮磷硫循环基因, en: Carbon, nitrogen, phosphorus and sulfur cycling genes}
+question:
+  zh: 碳、氮、磷、硫循环的各个步骤，基因有多少，各组一样吗？
+  en: How abundant are the genes of each nutrient cycling step, and do groups differ?
+inputs:
+  ko: {required: true, zh: KO 丰度表，第一列是 KEGG 编号（如 K02588），其余每列一个样品；请给完整的表，不要只挑几行, en: Abundance of KEGG orthologs by samples; the whole table, not an excerpt}
+  groups: {required: true, zh: 分组表，要有 sample 列, en: One row per sample}
+settings:
+  group: {default: "", zh: 分组列；不写就只算丰度，不比较, en: Grouping column}
+  block: {default: "", zh: 区组或样地列；同一区组同一组的几个样品先取平均, en: Block or plot column}
+  min_samples: {default: 3, zh: 比较时每组至少要几个独立样品, en: Independent samples needed per group}
+outputs: [steps.tsv, evidence.tsv, subunits.tsv, comparison.tsv, cycles.pdf, cycles.png, heatmap.pdf, heatmap.png, summary.json]
+tools:
+- {name: SciPy, version: "1.16", licence: BSD-3-Clause, citation: "Virtanen et al. 2020 Nat. Methods 17:261-272"}
+example:
+  inputs: {ko: modules/nutrient_cycles/example/ko.tsv, groups: example/groups.tsv}
+  settings: {group: land_use, block: plot}

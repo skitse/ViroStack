@@ -1,0 +1,29 @@
+name: environment_links
+title: {zh: 群落和土壤性质的关系, en: Community and soil properties}
+question:
+  zh: 群落的差别和哪些土壤性质、气候或距离有关，各自能对上多少？
+  en: Which soil properties, climate variables or distances go with differences between communities?
+inputs:
+  abundance: {required: true, zh: 丰度表，第一列是特征编号，其余每列一个样品, en: Features by samples}
+  groups: {required: true, zh: 分组表，要有 sample 列和环境因子的列, en: One row per sample with the soil properties}
+  taxonomy: {required: false, zh: 分类表；有的话热图按分类等级画, en: Taxonomy for the heat map}
+settings:
+  variables: {default: [], zh: "环境因子的列名，如 [ph, soc]；几个因子高度相关时，写在前面的优先保留", en: Columns with soil properties}
+  factor_sets: {default: {}, zh: "变差分解的分组，如 {climate: [mat], soil: [ph, soc]}；不写就按名字自动分", en: Sets of factors for variation partitioning}
+  latitude: {default: "", zh: 纬度列（十进制度）, en: Latitude column in decimal degrees}
+  longitude: {default: "", zh: 经度列（十进制度）, en: Longitude column in decimal degrees}
+  block: {default: "", zh: 区组或样地列, en: Block or plot column}
+  group: {default: "", zh: 排序图按哪一列上色（只影响颜色）, en: Colours of the ordination}
+  rank: {default: phylum, zh: 热图用哪个分类等级, en: Rank of the heat map}
+  top: {default: 20, zh: 热图里画平均丰度最高的几个类群, en: Taxa in the heat map}
+  max_vif: {default: 5, zh: 方差膨胀因子（VIF）高于它就去掉一个因子, en: Largest variance inflation factor}
+  samples_per_factor: {default: 5, zh: 多因子模型里每个因子至少要几个独立样品, en: Independent samples per factor}
+  max_missing: {default: 0.2, zh: 缺失超过这个比例的因子不进多因子模型, en: Largest share of missing values}
+  permutations: {default: 9999, zh: 置换次数, en: Permutations}
+  alpha: {default: 0.05, zh: 校正后 p 值的界限, en: Limit for the adjusted p value}
+  seed: {default: 1, zh: 随机种子, en: Random seed}
+outputs: [factor_tests.tsv, model_factors.tsv, variation_partitioning.tsv, taxa_correlations.tsv, distance_decay.tsv, factor_tests.pdf, factor_tests.png, ordination.pdf, ordination.png, variation_partitioning.pdf, variation_partitioning.png, taxa_correlations.pdf, taxa_correlations.png, distance_decay.pdf, distance_decay.png, summary.json]
+tools: []
+example:
+  inputs: {abundance: modules/environment_links/example/abundance.tsv, groups: modules/environment_links/example/groups.tsv, taxonomy: modules/environment_links/example/taxonomy.tsv}
+  settings: {variables: [ph, soc, tn, moisture, mat], latitude: lat, longitude: lon, group: land_use, permutations: 999}

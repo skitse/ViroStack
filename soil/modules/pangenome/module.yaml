@@ -1,0 +1,22 @@
+name: pangenome
+title: {zh: 一组近缘基因组的泛基因组, en: Pangenome of related genomes}
+question:
+  zh: 这些基因组共有哪些基因，各自特有哪些，核心基因组有多大（扣掉基因组不完整的影响）？
+  en: Which genes do these genomes share, which are their own, and how large is the core genome once incompleteness is allowed for?
+inputs:
+  annotations: {required: true, zh: "每个基因组一个 GFF3 注释（Prokka、Bakta 的输出，文件末尾要带 ##FASTA 序列）", en: "One GFF3 per genome, with the sequences after ##FASTA, as Prokka and Bakta write them"}
+  quality: {required: true, zh: 质量表，要有基因组名、完整度、污染度三列（CheckM、CheckM2 的输出都可以）, en: Quality table with genome, completeness and contamination}
+  groups: {required: false, zh: 基因组的分组表（第一列基因组名，再给一列分组），给了才比较两组的基因含量, en: Groups of the genomes; with it, gene content is compared between two groups}
+settings:
+  group: {default: "", zh: 按哪一列比较基因组（只支持两组）；空着就不比较, en: Column of the groups to compare, two groups only; empty for none}
+  min_completeness: {default: 50.0, zh: 完整度低于这个百分比的基因组不用, en: Genomes below this completeness are not used}
+  max_contamination: {default: 10.0, zh: 污染度高于这个百分比的基因组不用, en: Genomes above this contamination are not used}
+  annotation_loss: {default: 0.02, zh: 除了不完整以外，注释本身漏掉基因的比例，用来放宽核心基因的门槛, en: Share of genes an annotation misses besides incompleteness}
+  identity: {default: 0.95, zh: panaroo 聚类的序列相似度门槛, en: Sequence identity panaroo clusters at}
+  threads: {default: 4, zh: 用几个线程, en: Threads}
+outputs: [genes.tsv, genomes.tsv, rarefaction.tsv, enriched.tsv, pangenome.pdf, pangenome.png, rarefaction.pdf, rarefaction.png, summary.json]
+tools:
+  - {name: panaroo, version: "1.8.0", licence: MIT, citation: "Tonkin-Hill et al. 2020 Genome Biology 21:180"}
+example:
+  inputs: {annotations: modules/pangenome/example/annotations, quality: modules/pangenome/example/quality.tsv, groups: modules/pangenome/example/sites.tsv}
+  settings: {group: site, threads: 4}

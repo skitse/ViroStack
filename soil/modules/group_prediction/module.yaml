@@ -1,0 +1,26 @@
+name: group_prediction
+title: {zh: 分组预测和重要特征, en: Prediction and important features}
+question:
+  zh: 只看群落组成，能不能认出样品属于哪一组，或者预测出某个土壤指标？靠的是哪些类群？
+  en: Can the group of a sample, or a soil property, be told from its community alone, and from which taxa?
+inputs:
+  abundance: {required: true, zh: 丰度表，第一列是特征编号，其余每列一个样品；最好是 reads 数, en: Features by samples, preferably read counts}
+  groups: {required: true, zh: 分组表，要有 sample 列, en: One row per sample}
+  taxonomy: {required: false, zh: 分类表，用来在图和表里写出类群名, en: Names shown next to the feature ids}
+settings:
+  group: {default: null, zh: 用分组表的哪一列分组, en: Grouping column}
+  target: {default: null, zh: 要预测的连续指标（如 pH）在分组表里的列名；填了就预测它，不预测分组, en: Column with a number to predict instead of the group}
+  block: {default: null, zh: 区组、地点一类的列；同一区组的样品总在同一折里, en: "Block or site, never divided between training and test"}
+  unit: {default: null, zh: 同一块地重复取样时，写明它们属于哪块地的那一列, en: Column naming the plot that repeated samples belong to}
+  depth: {default: null, zh: 每个样品统一到多少条 reads；不填就用最浅的那个样品, en: Reads per sample; the shallowest sample if empty}
+  folds: {default: 5, zh: 外层交叉验证的折数, en: Outer folds}
+  repeats: {default: 20, zh: 交叉验证重复几次, en: Repeats of the cross-validation}
+  trees: {default: 100, zh: 每个森林的树数, en: Trees per forest}
+  permutations: {default: 199, zh: 打乱标签重做的次数, en: Shuffled labelings behind the p value}
+  seed: {default: 1, zh: 随机数种子, en: Random seed}
+outputs: [performance.tsv, confusion.tsv, predictions.tsv, importance.tsv, shuffled.tsv, folds.tsv, performance.pdf, performance.png, importance.pdf, importance.png, summary.json]
+tools:
+- {name: scikit-learn, version: "1.7", licence: BSD-3-Clause, citation: "Pedregosa et al. 2011, Journal of Machine Learning Research 12:2825-2830"}
+example:
+  inputs: {abundance: example/abundance.tsv, groups: example/groups.tsv, taxonomy: example/taxonomy.tsv}
+  settings: {group: land_use, block: plot}

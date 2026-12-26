@@ -1,0 +1,23 @@
+name: assembly_process
+title: {zh: 群落构建过程, en: Community assembly processes}
+question:
+  zh: 样品之间的差异主要来自环境选择、扩散，还是随机漂变？
+  en: Do differences between samples come from selection, dispersal or chance?
+inputs:
+  abundance: {required: true, zh: 原始计数的丰度表，第一列是特征编号，其余每列一个样品, en: Read counts of features by samples}
+  groups: {required: true, zh: 分组表，要有 sample 列, en: One row per sample}
+  tree: {required: false, zh: 系统发育树（Newick，带枝长），叶子名和特征编号一致；没有树就只做随机性比例和中性模型, en: Newick tree with branch lengths}
+settings:
+  group: {default: "", zh: 分组列；每组单独算，不写就全部样品算一组, en: Grouping column}
+  block: {default: "", zh: 区组或样地列；同一区组同一组的几个样品先合并成一个, en: Block or plot column}
+  variables: {default: [], zh: 用来判断近缘类群习性是否相近的环境因子列；不写就用各类群在样品间的分布, en: Environmental columns for the phylogenetic signal}
+  min_samples: {default: 6, zh: 每组至少要几个独立样品, en: Independent samples needed per group}
+  depth: {default: 0, zh: 每个样品抽平到多少条；0 表示用最少的那个样品, en: Reads per sample; 0 takes the smallest sample}
+  randomizations: {default: 999, zh: 零模型的随机次数, en: Null model draws}
+  seed: {default: 1, zh: 随机种子, en: Random seed}
+outputs: [pairs.tsv, processes.tsv, stochasticity.tsv, signal.tsv, group_comparison.tsv, null_models.tsv, neutral_model.tsv, neutral_features.tsv, processes.pdf, processes.png, stochasticity.pdf, stochasticity.png, neutral_model.pdf, neutral_model.png, summary.json]
+tools:
+- {name: SciPy, version: "1.16", licence: BSD-3-Clause, citation: "Virtanen et al. 2020 Nat. Methods 17:261-272"}
+example:
+  inputs: {abundance: modules/assembly_process/example/abundance.tsv, groups: modules/assembly_process/example/groups.tsv, tree: modules/assembly_process/example/tree.nwk}
+  settings: {group: land_use, block: plot, variables: [ph]}

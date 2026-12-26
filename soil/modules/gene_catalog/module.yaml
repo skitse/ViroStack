@@ -1,0 +1,22 @@
+name: gene_catalog
+title: {zh: 基因目录和基因丰度, en: Gene catalogue and gene abundance}
+question:
+  zh: 这些土壤里一共有哪些基因，每个样品里各有多少？
+  en: Which genes do the samples hold, and how abundant is each of them?
+inputs:
+  contigs: {required: true, zh: 组装结果文件夹；每个样品一个 FASTA（SAMPLE.fa，可以是 .gz），也可以是一个混合组装, en: Folder of assembled contigs in FASTA}
+  reads: {required: true, zh: 质控后的测序数据文件夹；每个样品 SAMPLE_1.fastq.gz 和 SAMPLE_2.fastq.gz，单端是 SAMPLE.fastq.gz, en: Folder of quality-controlled reads}
+  annotation: {required: false, zh: 基因的 KO 注释（两列：基因编号、KO）；用本模块给出的 catalog.faa 注释后再运行一次时提供，会多得到一张 KO 丰度表, en: KO of every gene; a second run with it also gives a KO table}
+settings:
+  min_contig: {default: 500, zh: 短于这个长度的 contig 不用（bp）, en: Shortest contig used}
+  min_gene: {default: 100, zh: 短于这个长度的基因不要（bp）, en: Shortest gene kept}
+  identity: {default: 0.95, zh: 相似到什么程度算同一个基因, en: Identity within a gene cluster}
+  coverage: {default: 0.9, zh: 较短的基因至少有多大比例对得上才合并, en: Share of the shorter gene that must align}
+  threads: {default: 4, zh: 使用几个 CPU 核, en: CPU threads}
+outputs: [catalog.fna, catalog.faa, genes.tsv, members.tsv, counts.tsv, tpm.tsv, per_million_reads.tsv, ko.tsv, samples.tsv, catalog.pdf, catalog.png, summary.json]
+tools:
+- {name: Pyrodigal, version: 3.7.1, licence: GPL-3.0, citation: "Larralde 2022 J. Open Source Softw. 7:4296; Hyatt et al. 2010 BMC Bioinformatics 11:119"}
+- {name: MMseqs2, version: 18.8cc5c, licence: MIT, citation: "Steinegger & Soeding 2018 Nat. Commun. 9:2542"}
+- {name: minimap2, version: "2.30", licence: MIT, citation: "Li 2018 Bioinformatics 34:3094-3100"}
+example:
+  inputs: {contigs: modules/gene_catalog/example/contigs, reads: modules/gene_catalog/example/reads, annotation: modules/gene_catalog/example/gene_ko.tsv}

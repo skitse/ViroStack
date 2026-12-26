@@ -1,0 +1,26 @@
+name: differential_abundance
+title: {zh: 组间差异类群, en: Differential abundance}
+question:
+  zh: 哪些类群或功能在各组之间不一样多，差几倍？
+  en: Which taxa or functions differ in abundance between groups, and by how much?
+inputs:
+  abundance: {required: true, zh: 原始计数的丰度表，第一列是特征编号，其余每列一个样品, en: Read counts of features by samples}
+  groups: {required: true, zh: 分组表，要有 sample 列, en: One row per sample}
+  taxonomy: {required: false, zh: 分类表，用来在图和表里写出类群名, en: Names shown next to the feature ids}
+settings:
+  group: {default: group, zh: 用分组表的哪一列分组, en: Grouping column}
+  block: {default: "", zh: 区组或样地列；同一区组同一组的几个样品先合并成一个, en: Block or plot column}
+  covariates: {default: [], zh: "要一起校正的列，如 [moisture]", en: Columns to adjust for}
+  reference: {default: "", zh: 对照组；写了就只和它比，不写就两两都比, en: Compare with this group only}
+  min_prevalence: {default: 0.2, zh: 至少在多大比例的独立样品里测到才检验（同时不少于 3 个）, en: Detected in at least this share of units}
+  min_units: {default: 4, zh: 每组至少几个独立样品才检验, en: Independent units needed per group}
+  alpha: {default: 0.05, zh: 校正后 p 值的界限, en: Limit for the adjusted p value}
+  mc_samples: {default: 128, zh: ALDEx2 的抽样次数, en: Monte Carlo instances of ALDEx2}
+  seed: {default: 1, zh: 随机种子, en: Random seed}
+outputs: [differential_abundance.tsv, comparisons.tsv, differential_abundance.pdf, differential_abundance.png, summary.json]
+tools:
+- {name: ALDEx2, version: 1.42.0, licence: GPL (>=3), citation: "Fernandes et al. 2014 Microbiome 2:15, doi:10.1186/2049-2618-2-15"}
+- {name: MicrobiomeStat (LinDA), version: "1.4", licence: GPL-3, citation: "Zhou et al. 2022 Genome Biology 23:95, doi:10.1186/s13059-022-02655-5"}
+example:
+  inputs: {abundance: example/abundance.tsv, groups: example/groups.tsv, taxonomy: example/taxonomy.tsv}
+  settings: {group: land_use, block: plot}
