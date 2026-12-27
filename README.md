@@ -42,6 +42,19 @@ Choose the analyses in a project configuration, then add to the study as your qu
 
 **Alpha release.** Commands, configuration and output columns may still change, and verification varies by module. See the [test records](docs/development/evidence.md) before planning a full study.
 
+## Where we are heading
+
+Tools, databases and AI models will keep changing. A study should be able to carry on through all of it.
+We are starting from the virome and building toward a broad, AI-native and highly trustworthy workflow that connects
+with the established pipelines researchers already use, and keeps its value for years.
+
+| Goal | In place today | Next |
+|---|---|---|
+| **Broad and connected.** Start with the virome, extend to the microbes and functions around it, and work with existing pipelines instead of replacing them. | 43 modules, including MAGs, function and community profiles; your own through `--module-dir`; other workflows' results through [import layouts](docs/usage/import-layouts.md) | Ready-made layouts for widely used pipelines; a review of every module's tools against current benchmarks ([#8](https://github.com/skitse/ViroStack/issues/8)) |
+| **AI-native.** Researchers and AI assistants work on the same project, from the same guides. | Bundled skills, `status --json` and six [agent tasks](docs/development/agent-tasks.md) with published results | Repeat the tasks with more models and assistants |
+| **Highly trustworthy.** Every result traceable, every module validated on real data, every limit stated. | Recorded code, databases and environments, with open [test records](docs/development/evidence.md) | Run a [public mock community](examples/mock15/README.md) against expected results fixed in advance |
+| **Lasting.** A study outlives the tools it started with. | Project locks, previewed upgrades and reuse of results that still apply | Test upgrades and reuse on real, long-running studies |
+
 ## Quick start
 
 You need Git and [Conda](https://conda-forge.org/download/) 24.7.1 or newer. Get the code and create the
@@ -117,6 +130,18 @@ Depending on the selected modules, a run directory can include `results/<module>
 | HTML overview of the run | `report/index.html` |
 
 Every product, module by module: [outputs guide](docs/usage/outputs.md). File states and evidence semantics: [results](docs/usage/results.md).
+
+## Test results
+
+| What was tested | Result |
+|---|---|
+| Test suite on GitHub (2026-12-25) | 2,722 tests passed and 13 were skipped on each of Python 3.11 to 3.14. All 58 recorded execution plans were unchanged. |
+| From reads to abundance on Linux, synthetic reads | An earlier release completed the run in three steps under one run identity, and the independent checks passed. |
+| MAG abundance, two real samples and 228 genomes | Close to the source study's own tables: median relative difference about 0.04 %, at most 3.8 %. |
+| Our speed fix for the DRAM 1.4.6 GenBank export, 1,000 synthetic contigs | 31.2 s before, 2.04 s after, with byte-identical output. One run each on macOS; not yet run through DRAM-v on Linux. |
+
+Most modules have not run on real data yet. The [test records](docs/development/evidence.md) list every module.
+The DRAM timings are in [#10](https://github.com/skitse/ViroStack/pull/10).
 
 ## Modules
 
