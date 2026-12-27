@@ -4,6 +4,12 @@ I’m Shiqing Wang, a student working on environmental viromics and the primary 
 I started this project because of a question that comes up long after the first analysis finishes.
 When my research question changes, how much of the work I’ve already done can I still use?
 
+ViroStack was developed privately before being open-sourced alongside its first alpha release on December 22, 2026.
+Its commit history reflects the development work that preceded its public availability.
+
+The project is now entering its first stage of public adoption. My focus is on making it easier for researchers
+to evaluate independently, contribute improvements, and eventually rely on it in their own studies.
+
 ## A study six months later
 
 Imagine a student who has spent weeks building a catalog of viruses from soil samples.
@@ -24,9 +30,14 @@ both models tried to resume an interrupted run when the exercise expected them t
 The wording of the task itself was ambiguous. We published the failures, what we changed, and
 which tasks we tried again so others can judge the results.
 
-As a student maintaining this project alongside my research, I have limited access to AI coding tools.
-With more access, I’d use these tools to reproduce bug reports, write regression tests, review contributions,
-and repeat those assistant trials across models. One example of the work involved is the
+As a student maintaining ViroStack alongside my research, I have a limited budget for AI coding tools.
+Testing how assistants handle a failed run can use a substantial number of tokens. Each model needs
+the project instructions, run history and relevant logs. When a trial exposes a problem, I need to
+review the assistant’s actions, revise the instructions or code, and repeat the trial to see whether
+the change helped. Testing across models multiplies that cost.
+
+With more access, I could repeat these trials more often and use coding assistants to reproduce bug
+reports, write regression tests and compare outputs when reviewing contributions. One example is the
 [comparison of two proposed fixes for a slow export](https://github.com/skitse/ViroStack/pull/10).
 The review checked whether the output stayed identical as well as how much time each proposal saved.
 
