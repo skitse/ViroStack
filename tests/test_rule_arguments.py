@@ -5,6 +5,7 @@ run (found by the end-to-end HPC test: --settings became required while three st
 """
 
 import argparse
+import ast
 import re
 import runpy
 import sys
@@ -28,9 +29,22 @@ class Captured(Exception):
         self.parser = parser
 
 
+def reads_positional_arguments(path: Path) -> bool:
+    """True when the script indexes sys.argv itself (sys.argv[1]), so it has no parser to ask."""
+    return any(
+        isinstance(node, ast.Subscript)
+        and ast.unparse(node.value) == "sys.argv"
+        and isinstance(node.slice, ast.Constant)
+        and node.slice.value != 0
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+    )
+
+
 def required_options(relative: str, flags: set[str]):
     """Option strings argparse marks required at the script's command-line entry point."""
     path = ROOT / relative
+    if reads_positional_arguments(path):
+        return None
     original_path = sys.path[:]
     sys.path[:0] = [str(path.parent), str(SCRIPTS)]
     parse_args = argparse.ArgumentParser.parse_args
@@ -119,3 +133,12 @@ def test_rules_pass_every_required_option():
         missing += [f"{smk} rule {rule}: {script} needs {option}" for option in sorted(required - flags)]
     assert missing == []
     assert checked >= 20, f"only {checked} rule commands checked; unloadable scripts: {sorted(unloadable)}"
+
+
+def test_a_script_that_reads_positional_arguments_is_not_run(tmp_path):
+    """Such a script has no parser to stop it: running it would do its work, or fail on the missing arguments."""
+    marker = tmp_path / "ran"
+    script = tmp_path / "positional.py"
+    script.write_text(f"import sys\nopen({str(marker)!r}, 'w').close()\nsource = sys.argv[1]\n")
+    assert required_options(str(script), set()) is None
+    assert not marker.exists()
