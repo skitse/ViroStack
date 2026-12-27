@@ -42,6 +42,9 @@ Choose the analyses in a project configuration, then add to the study as your qu
 
 **Alpha release.** Commands, configuration and output columns may still change, and verification varies by module. See the [test records](docs/development/evidence.md) before planning a full study.
 
+> **[Why I started ViroStack](docs/why-virostack.md)** — a student maintainer’s perspective. <br>
+> How a study changes over time, what our first AI assistants got wrong, and what still needs testing.
+
 ## Where we are heading
 
 Tools, databases and AI models will keep changing. A study should be able to carry on through all of it.
